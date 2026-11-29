@@ -2920,13 +2920,18 @@ async function getCurrentWeeklyValue() {
   const { data } = await sb.from('weekly_values').select('*').lte('week_start', ymdLocal(new Date())).order('week_start', { ascending: false }).order('created_at', { ascending: false }).limit(1);
   return data && data[0] ? data[0] : null;
 }
+// لون هادئ يتبدل كل أسبوع (يبدأ الأحد) حتى لا تُألف البطاقة
+const WV_COLORS = [['#0a1e12','#1a5230'],['#0b2236','#1d5578'],['#22123a','#4b3278'],['#33101c','#7a2b45'],['#2e1a0c','#734a26'],['#142227','#3a5b66']];
+const wvWeek = ymd => Math.floor((Date.parse(ymd + 'T00:00:00Z') - Date.parse('2026-01-04T00:00:00Z')) / 6048e5);
 function weeklyValueCardHtml(w, big) {
   if (!w) return `<div style="background:white;border-radius:18px;padding:22px;text-align:center;color:var(--mid);box-shadow:var(--shadow-sm)"><div style="font-size:32px;opacity:.4">🌟</div><div style="font-size:13px;margin-top:6px">لم تُحدَّد قيمة هذا الأسبوع بعد</div></div>`;
   const d = new Date(w.week_start + 'T00:00:00').toLocaleDateString('ar-KW', { day: 'numeric', month: 'long', year: 'numeric' });
-  return `<div style="background:linear-gradient(135deg,#0a1e12,#1a5230);border-radius:20px;padding:${big?'24px':'16px 18px'};color:white;margin-bottom:14px;position:relative;overflow:hidden;box-shadow:var(--shadow-sm)">
+  const today = ymdLocal(new Date()), [c1, c2] = WV_COLORS[((wvWeek(today) % 6) + 6) % 6];
+  const fresh = (Date.parse(today) - Date.parse(w.week_start)) / 864e5 < 3;
+  return `<div style="background:linear-gradient(135deg,${c1},${c2});border-radius:20px;padding:${big?'24px':'16px 18px'};color:white;margin-bottom:14px;position:relative;overflow:hidden;box-shadow:var(--shadow-sm)">
     <div style="position:absolute;top:-25px;left:-25px;width:110px;height:110px;border-radius:50%;background:rgba(168,150,85,0.10)"></div>
     <div style="position:relative">
-      <div style="font-size:12px;color:var(--gold3);opacity:.9;margin-bottom:6px">🌟 القيمة التربوية لهذا الأسبوع</div>
+      <div style="font-size:12px;color:var(--gold3);opacity:.9;margin-bottom:6px">🌟 القيمة التربوية لهذا الأسبوع${fresh ? ' <span style="background:#d4a017;color:#1a1200;border-radius:20px;padding:1px 10px;font-weight:800;margin-right:6px">جديد</span>' : ''}</div>
       <div style="font-family:'Amiri',serif;font-size:${big?'30px':'22px'};font-weight:700;color:var(--gold3);margin-bottom:8px">${escapeHtml(w.title)}</div>
       <div style="font-size:${big?'15px':'13px'};line-height:2;white-space:pre-wrap;opacity:.95">${escapeHtml(w.body)}</div>
       <div style="font-size:11px;opacity:.55;margin-top:10px">منذ ${d}</div>
@@ -8870,6 +8875,7 @@ function showReportModal(r) {
         const overlap = mem.mem_nas_surah && mem.mem_bq_surah && mem.mem_bq_surah >= mem.mem_nas_surah;
         const keep = k => (k === 'ns' ? (lock || dir === 'asc') && mem.mem_nas_surah : (lock || dir === 'desc') && mem.mem_bq_surah) && !overlap ? 1 : 0;
         const off = lock ? ' disabled' : '';
+        const guessed = !lock && !!(inf || mem.check); // محفوظ استنتجه البرنامج ولم يسجله المحفظ
         const inp = (k, val, x = '') => `<input${x} type="number" inputmode="numeric" min="1" id="pl-${k}-${i}" value="${val ?? ''}" placeholder="آية" style="width:72px" oninput="planRowChange(${i})">`;
         const sel = (k, val, x = '') => `<select${x} id="pl-${k}-${i}" style="flex:1;min-width:0" onchange="planSurah(${i},'${k}')">${surahOpts(val)}</select>`;
         return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2)">
@@ -8880,8 +8886,8 @@ function showReportModal(r) {
           <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:38px">الهدف</span>${sel('ts', p?.target_surah)}${inp('ta', p?.target_ayah)}</div>
           <div id="pl-info-${i}" style="font-size:12px;margin-top:5px"></div>
           <div style="background:var(--gray);border-radius:10px;padding:8px;margin-top:8px">
-            <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${lock ? ' <span style="color:var(--mid);font-weight:400">(يحسبه البرنامج من الخطة السابقة وسجل الحفظ)</span>' : !p ? ' <span style="color:#b7791f">⚠️ تأكد منه</span>' : ''}</div>
-            <div id="pl-ms-${i}" style="display:none;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin-bottom:4px"><b id="pl-mt-${i}"></b>${lock ? '' : `<button type="button" class="btn btn-o btn-sm" style="white-space:nowrap" onclick="planMemEdit(${i})">✎ تصحيح</button>`}</div>
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${lock ? ' <span style="color:var(--mid);font-weight:400">(يحسبه البرنامج من الخطة السابقة وسجل الحفظ)</span>' : guessed ? ' <span style="color:#b7791f">⚠️ استنتاج، تأكد منه</span>' : ''}</div>
+            <div id="pl-ms-${i}" style="display:none;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin-bottom:4px"><b id="pl-mt-${i}"></b>${guessed ? `<button type="button" class="btn btn-o btn-sm" style="white-space:nowrap" onclick="planMemEdit(${i})">✎ تصحيح</button>` : ''}</div>
             <div id="pl-mf-${i}">
             <div id="pl-nsrow-${i}" data-keep="${keep('ns')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah, off)}${inp('na', mem.mem_nas_ayah, off)}</div>
             <div id="pl-bsrow-${i}" data-keep="${keep('bs')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah, off)}${inp('ba', mem.mem_bq_ayah, off)}</div>
