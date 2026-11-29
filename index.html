@@ -8617,7 +8617,7 @@ function showReportModal(r) {
     let rev = null;
     if (rt) {
       const rd = reviewFraction(rt.list, revLogs || []);
-      rev = { memFaces: rt.memFaces, done: rd, state: stateOf(rd, expected, elapsed), faces: rt.faces, list: rt.list,
+      rev = { memFaces: rt.memFaces, done: rd, state: stateOf(rd, expected, elapsed), faces: rt.faces, list: rt.list, term: termNo || 1,
         need: left ? rt.faces * (1 - rd) / left : null, planned: total ? rt.faces / total : 0 };
     }
     return { done, expected, hState, state: combine(hState, rev?.state), pages: r.pages, left, rev,
@@ -8723,7 +8723,7 @@ function showReportModal(r) {
         + bar('الحفظ', e.done, e.hState)
         + info(`من ${E(sname(p.start_surah))} ${p.start_ayah} إلى <b>${E(sname(p.target_surah))} ${p.target_ayah}</b> (${num(e.pages)} وجه)${catchUp(e.hState, e.need, e.planned, 'سطر')}`)
         + (e.rev ? bar('المراجعة', e.rev.done, e.rev.state)
-          + info(`${E(describe(e.rev.list))} (${num(e.rev.faces)} وجه من محفوظ ${num(e.rev.memFaces)})${catchUp(e.rev.state, e.rev.need, e.rev.planned, 'وجه')}`)
+          + reviewBox(e.rev, e.rev.term, ' من محفوظ ' + num(e.rev.memFaces)) + info(catchUp(e.rev.state, e.rev.need, e.rev.planned, 'وجه').replace('<br>', ''))
           : info('<b>المراجعة:</b> لم يُحدَّد محفوظ سابق'));
     }
     const tag = p && p.status !== 'approved' ? `<span style="font-size:11px;color:#6d28d9;font-weight:700"> · ${PS[p.status]}</span>` : '';
@@ -8881,8 +8881,11 @@ function showReportModal(r) {
           <div id="pl-info-${i}" style="font-size:12px;margin-top:5px"></div>
           <div style="background:var(--gray);border-radius:10px;padding:8px;margin-top:8px">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${lock ? ' <span style="color:var(--mid);font-weight:400">(يحسبه البرنامج من الخطة السابقة وسجل الحفظ)</span>' : !p ? ' <span style="color:#b7791f">⚠️ تأكد منه</span>' : ''}</div>
+            <div id="pl-ms-${i}" style="display:none;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin-bottom:4px"><b id="pl-mt-${i}"></b>${lock ? '' : `<button type="button" class="btn btn-o btn-sm" style="white-space:nowrap" onclick="planMemEdit(${i})">✎ تصحيح</button>`}</div>
+            <div id="pl-mf-${i}">
             <div id="pl-nsrow-${i}" data-keep="${keep('ns')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah, off)}${inp('na', mem.mem_nas_ayah, off)}</div>
             <div id="pl-bsrow-${i}" data-keep="${keep('bs')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah, off)}${inp('ba', mem.mem_bq_ayah, off)}</div>
+            </div>
             <div id="pl-rev-${i}" style="font-size:12px;margin-top:6px;line-height:1.8"></div>
           </div></div>`;
       }).join('') + `<button class="btn-pri" id="pl-save" style="margin-top:12px" onclick="planEntrySave()">حفظ وإرسال للمشرف</button>`;
@@ -8902,12 +8905,33 @@ function showReportModal(r) {
   }
   const memOverlap = p => !!(p.mem_nas_surah && p.mem_bq_surah && p.mem_bq_surah >= p.mem_nas_surah);
   const badMem = p => memOverlap(p) || [['mem_nas_surah', 'mem_nas_ayah'], ['mem_bq_surah', 'mem_bq_ayah']].some(([s, a]) => (p[s] || p[a]) && !valid(p[s], p[a]));
+  // المحفوظ يظهر نصاً جاهزاً؛ تُفتح خاناته بزر التصحيح، أو إذا كان ناقصاً
+  function planMemView(i, p) {
+    const f = document.getElementById('pl-mf-' + i), t = document.getElementById('pl-mt-' + i); if (!f || !t) return;
+    const parts = [['من الناس إلى', p.mem_nas_surah, p.mem_nas_ayah], ['من البقرة إلى', p.mem_bq_surah, p.mem_bq_ayah]].filter(x => x[1] && x[2]);
+    if (!parts.length || badMem(p)) f.dataset.open = '1';
+    const open = f.dataset.open === '1';
+    t.textContent = 'المحفوظ كله: ' + parts.map(([l, n, a]) => `${l} ${sname(n)} ${a}`).join('، و');
+    f.style.display = open ? '' : 'none';
+    document.getElementById('pl-ms-' + i).style.display = open ? 'none' : 'flex';
+  }
+  window.planMemEdit = i => { document.getElementById('pl-mf-' + i).dataset.open = '1'; planRowInfo(i); };
+  // مقرر المراجعة في مربع بارز حتى لا يغفل عنه المحفظ
+  function reviewBox(r, termNo, extra) {
+    const how = r.faces >= r.memFaces - 0.05 ? 'المحفوظ كله' : ({ 1: 'ثلث المحفوظ', 2: 'نصف الباقي', 3: 'كل الباقي' })[termNo || 1];
+    return `<div style="background:#14532d;color:#fff;border-radius:12px;padding:10px 12px;margin-top:6px;line-height:1.8;border-right:6px solid #d4a017">
+      <div style="font-size:12px;color:#fde68a;font-weight:700">🔁 المطلوب مراجعته هذا الفصل (${how})</div>
+      <div style="font-size:16px;font-weight:800">${E(describe(r.list))}</div>
+      <div style="font-size:12px">${num(r.faces)} وجه${extra || ''}</div></div>`;
+  }
   function planRevInfo(i, p) {
     const box = document.getElementById('pl-rev-' + i); if (!box) return;
+    planMemView(i, p);
     if (memOverlap(p)) { box.innerHTML = '<span style="color:#b42318">خانتا المحفوظ متداخلتان، صحّح إحداهما</span>'; return; }
     if (badMem(p)) { box.innerHTML = '<span style="color:#b42318">أكمل السورة والآية في المحفوظ، وتأكد من رقم الآية</span>'; return; }
     const r = reviewTarget(p, SP.term.term_no || 1), total = SP.days.length;
-    box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">المطلوب مراجعته هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' وجه في اليوم)' : ''}: ${E(describe(r.list))}</span>`
+    box.innerHTML = r ? `<div style="color:var(--mid)">مقدار المحفوظ ≈ ${num(r.memFaces)} وجه</div>
+      ${reviewBox(r, SP.term.term_no, (total ? ' · ' + num(r.faces / total) + ' وجه في اليوم' : ''))}`
       : '<span style="color:var(--mid)">لا محفوظ سابق، فلا مراجعة محسوبة</span>';
   }
   function planRowInfo(i) {
