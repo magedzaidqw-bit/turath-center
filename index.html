@@ -8510,7 +8510,9 @@ function showReportModal(r) {
     all.forEach(g => { const b = (blocks[ayahAt(g)[0]] ||= { from: t, w: 0 }); b.w += W[g]; t += W[g]; });
     t = 0;
     const list = all.filter(g => { const b = blocks[ayahAt(g)[0]], mid = b.w <= 3000 ? b.from + b.w / 2 : t + W[g] / 2; t += W[g]; return wanted.has(Math.min(2, Math.floor(mid * 3 / total))); });
-    return list.length ? { list, faces: weight(list) / 1000, memFaces: total / 1000 } : null;
+    // المحفوظ القليل (حتى 3 أوجه) يُراجَع كله، ولا يبقى فصل بلا مقرر
+    const out = total <= 3000 || !list.length ? all : list;
+    return { list: out, faces: weight(out) / 1000, memFaces: total / 1000 };
   }
   function ayahAt(g) { let n = 114; while (OFF[n] > g) n--; return [n, g - OFF[n] + 1]; }
   // وصف النطاق على هيئة مقاطع متصلة بترتيب سير الحفظ
@@ -8568,6 +8570,19 @@ function showReportModal(r) {
     const N = best('desc', m.mem_nas_surah ? [m.mem_nas_surah, m.mem_nas_ayah] : null, nas);
     const B = best('asc', m.mem_bq_surah ? [m.mem_bq_surah, m.mem_bq_ayah] : null, bq);
     return { mem_nas_surah: N?.[0] || null, mem_nas_ayah: N?.[1] || null, mem_bq_surah: B?.[0] || null, mem_bq_ayah: B?.[1] || null, check };
+  }
+
+  // طالب لا سجل له قبل الفصل: ما يسبق أول تسميع مسجل محفوظٌ في الغالب (للمحفظ تأكيده)
+  function inferPrior(logs) {
+    const list = [...logs].sort((x, y) => (x.date + x.created_at).localeCompare(y.date + y.created_at))
+      .map(l => ({ s: NUM[l.surah_from], a: parseInt(l.ayah_from), date: l.date })).filter(x => x.s && valid(x.s, x.a));
+    if (!list.length) return null;
+    const f = list[0], asc = f.s <= 9 || (f.s < 58 && list[list.length - 1].s > f.s);
+    const step = asc ? -1 : 1, n = f.s + step;
+    const prior = f.a > 1 ? [f.s, f.a - 1] : (n >= 2 && n <= 114 ? [n, SURAHS[n - 1].v] : null);
+    return { dir: asc ? 'asc' : 'desc', start: [f.s, f.a], date: f.date,
+      mem: { mem_nas_surah: !asc && prior ? prior[0] : null, mem_nas_ayah: !asc && prior ? prior[1] : null,
+        mem_bq_surah: asc && prior ? prior[0] : null, mem_bq_ayah: asc && prior ? prior[1] : null, check: !!prior } };
   }
 
   const d10 = x => String(x || '').slice(0, 10);
@@ -8805,8 +8820,11 @@ function showReportModal(r) {
   window.planEntryOpen = async function () {
     const d = SP, rows = d.rows, ids = rows.map(r => r.s.id), start = d10(d.term.start_date);
     let before = [];
-    try { before = await byStudents(ids, c => sb.from('memorization_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,date,created_at').in('student_id', c).lt('date', start).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id')); }
+    try { before = await byStudents(ids, c => sb.from('memorization_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,date,created_at').in('student_id', c).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id')); }
     catch (e) { alert('تعذر جلب آخر نقاط الحفظ، أدخل البداية يدوياً'); }
+    const AF = {}; before.filter(r => d10(r.date) >= start).forEach(r => (AF[r.student_id] ||= []).push(r));
+    const newest = {}; [...before].sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).forEach(r => newest[r.student_id] ||= r);
+    before = before.filter(r => d10(r.date) < start);
     const last = {}; before.sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).forEach(r => last[r.student_id] ||= r);
     // الخطة السابقة لكل طالب (محفوظه المؤكد)
     const prevTerm = (d.all || []).find(t => d10(t.start_date) < start);
@@ -8820,15 +8838,22 @@ function showReportModal(r) {
         const p = r.plan, l = last[r.s.id], lk = p?.status === 'approved';
         if (lk) return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2);font-size:13px"><strong>${E(r.s.full_name)}</strong> 🔒 معتمدة — إلى ${E(sname(p.target_surah))} ${p.target_ayah}</div>`;
         const prev = PP[r.s.id], prevLogs = (H[r.s.id] || []).filter(x => !prev || x.date >= d10(prevTerm.start_date));
-        const mem = p ? p : suggestMemorized(prevLogs, prev);
+        const inf = !(H[r.s.id] || []).length && !prev ? inferPrior(AF[r.s.id] || []) : null;
+        const mem = p ? p : inf ? inf.mem : suggestMemorized(prevLogs, prev);
         const lastNum = l && NUM[l.surah_to];
-        const dir = p?.direction || prev?.direction || (mem.mem_bq_surah && lastNum && lastNum < 58 ? 'asc' : 'desc');
+        const dir = p?.direction || prev?.direction || inf?.dir || (mem.mem_bq_surah && lastNum && lastNum < 58 ? 'asc' : 'desc');
         let st = p ? [p.start_surah, p.start_ayah] : null;
         if (!st && l && NUM[l.surah_to] && valid(NUM[l.surah_to], l.ayah_to)) st = nextPoint(dir, NUM[l.surah_to], l.ayah_to);
+        if (!st && inf) st = inf.start;
+        const at = x => `${E(x.surah_to)} ${x.ayah_to} (${d10(x.date)})`, now = newest[r.s.id];
+        const record = !now ? 'لا يوجد تسميع مسجل لهذا الطالب، أدخل محفوظه يدوياً'
+          : (l ? `آخر حفظ قبل الفصل: <b>${at(l)}</b>` : 'لا تسميع قبل بداية الفصل' + (inf ? `، وأول تسميع: ${E(sname(inf.start[0]))} ${inf.start[1]} (${d10(inf.date)})${!p && inf.mem.check ? '، فالمقترح أن ما قبله محفوظ' : ''}` : ''))
+            + (now !== l ? `<br>آخر حفظ حالياً: <b>${at(now)}</b>` : '');
         const inp = (k, val) => `<input type="number" inputmode="numeric" min="1" id="pl-${k}-${i}" value="${val ?? ''}" placeholder="آية" style="width:72px" oninput="planRowChange(${i})">`;
         const sel = (k, val) => `<select id="pl-${k}-${i}" style="flex:1;min-width:0" onchange="planSurah(${i},'${k}')">${surahOpts(val)}</select>`;
         return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2)">
           <div style="font-size:13px;font-weight:700">${E(r.s.full_name)}${p?.status === 'returned' ? ` <span style="color:#6d28d9;font-size:11px">↩ معادة: ${E(p.supervisor_note)}</span>` : ''}</div>
+          <div style="font-size:12px;background:#eef6f1;border-radius:10px;padding:6px 8px;margin-top:6px;line-height:1.8">📖 ${record}</div>
           <div style="margin:6px 0"><select id="pl-d-${i}" onchange="planRowChange(${i})"><option value="desc"${dir === 'desc' ? ' selected' : ''}>من الناس نزولاً نحو البقرة</option><option value="asc"${dir === 'asc' ? ' selected' : ''}>من البقرة نحو الناس</option></select></div>
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:38px">البداية</span>${sel('ss', st?.[0])}${inp('sa', st?.[1])}</div>
           <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:38px">الهدف</span>${sel('ts', p?.target_surah)}${inp('ta', p?.target_ayah)}</div>
@@ -9162,7 +9187,7 @@ function showReportModal(r) {
   const _setEvPeriod = window.setEvPeriod;
   window.setEvPeriod = function (...a) { const r = _setEvPeriod.apply(this, a); evalHint(); return r; };
   document.addEventListener('change', e => { if (e.target?.id === 'ev-teacher') evalHint(); });
-  window.TurathPlan = { reached, autoScores, verdict, range, doneFraction, memorized, reviewTarget, reviewFraction, describe, suggestMemorized, studyDays, evaluate };
+  window.TurathPlan = { reached, autoScores, verdict, range, doneFraction, memorized, reviewTarget, reviewFraction, describe, suggestMemorized, inferPrior, studyDays, evaluate };
 })();
 </script>
 </body>
