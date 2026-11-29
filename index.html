@@ -8857,7 +8857,7 @@ function showReportModal(r) {
     const box = document.getElementById('pl-rev-' + i); if (!box) return;
     if (badMem(p)) { box.innerHTML = '<span style="color:#b42318">أكمل السورة والآية في المحفوظ، وتأكد من رقم الآية</span>'; return; }
     const r = reviewTarget(p, SP.term.term_no || 1), total = SP.days.length;
-    box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">مراجعة هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' في اليوم)' : ''}: ${E(describe(r.list))}</span>`
+    box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">مراجعة هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' وجه في اليوم)' : ''}: ${E(describe(r.list))}</span>`
       : '<span style="color:var(--mid)">لا محفوظ سابق، فلا مراجعة محسوبة</span>';
   }
   function planRowInfo(i) {
