@@ -8483,6 +8483,93 @@ function showReportModal(r) {
     return (best - r.s) / (r.e - r.s);
   }
 
+  // ---------- المراجعة ----------
+  // المحفوظ قسمان اختياريان: من الناس حتى موضع، و/أو من البقرة حتى موضع. يُرتَّب حسب سير الحفظ
+  const ORDER = {
+    desc: [...SURAHS].reverse().flatMap(s => Array.from({ length: s.v }, (_, a) => OFF[s.n] + a)),
+    asc: SURAHS.flatMap(s => Array.from({ length: s.v }, (_, a) => OFF[s.n] + a))
+  };
+  function memorized(p) {
+    const out = [], seen = new Set();
+    [['desc', p.mem_nas_surah, p.mem_nas_ayah], ['asc', p.mem_bq_surah, p.mem_bq_ayah]].forEach(([dir, n, a]) => {
+      if (!valid(n, a)) return;
+      const stop = OFF[n] + a - 1;
+      for (const g of ORDER[dir]) { if (!seen.has(g)) { seen.add(g); out.push(g); } if (g === stop) break; }
+    });
+    return out;
+  }
+  const weight = list => list.reduce((t, g) => t + W[g], 0);
+  // ثلث الفصل (term_no)، وإن زاد المحفظ المقدار أُضيف الثلث التالي
+  function reviewTarget(p, termNo) {
+    const all = memorized(p), total = weight(all); if (!total) return null;
+    const share = Math.min(3, Math.max(1, p.review_share || 1));
+    const wanted = new Set(Array.from({ length: share }, (_, k) => (termNo - 1 + k) % 3));
+    let t = 0;
+    // السورة القصيرة (حتى 3 أوجه) تقع كاملة في ثلث واحد، والطويلة تُقسم عند آية
+    const blocks = {};
+    all.forEach(g => { const b = (blocks[ayahAt(g)[0]] ||= { from: t, w: 0 }); b.w += W[g]; t += W[g]; });
+    t = 0;
+    const list = all.filter(g => { const b = blocks[ayahAt(g)[0]], mid = b.w <= 3000 ? b.from + b.w / 2 : t + W[g] / 2; t += W[g]; return wanted.has(Math.min(2, Math.floor(mid * 3 / total))); });
+    return list.length ? { list, faces: weight(list) / 1000, memFaces: total / 1000 } : null;
+  }
+  function ayahAt(g) { let n = 114; while (OFF[n] > g) n--; return [n, g - OFF[n] + 1]; }
+  // وصف النطاق على هيئة مقاطع متصلة بترتيب سير الحفظ
+  function describe(list) {
+    const runs = [];
+    list.forEach(g => {
+      const [n, a] = ayahAt(g), r = runs[runs.length - 1];
+      if (r) {
+        const [m, b] = r.to;
+        const same = n === m && a === b + 1;
+        const nextDown = n === m - 1 && a === 1 && b === SURAHS[m - 1].v && r.dir !== 'asc';
+        const nextUp = n === m + 1 && a === 1 && b === SURAHS[m - 1].v && r.dir !== 'desc';
+        if (same || nextDown || nextUp) { if (nextDown) r.dir = 'desc'; if (nextUp) r.dir = 'asc'; r.to = [n, a]; return; }
+      }
+      runs.push({ from: [n, a], to: [n, a], dir: null });
+    });
+    const at = ([n, a], whole) => sname(n) + (a === whole(n) ? '' : ' ' + a);
+    return runs.map(r => `من ${at(r.from, () => 1)} إلى ${at(r.to, n => SURAHS[n - 1].v)}`).join('، و');
+  }
+  // نسبة ما رُوجع فعلاً من نطاق الفصل (كل آية تُحسب مرة)
+  function reviewFraction(target, logs) {
+    const seen = new Set();
+    const add = (n, a, b) => { for (let x = Math.max(1, a); x <= Math.min(b, SURAHS[n - 1].v); x++) seen.add(OFF[n] + x - 1); };
+    logs.forEach(l => {
+      const m = NUM[l.surah_from], n = NUM[l.surah_to]; if (!m || !n) return;
+      const a = parseInt(l.ayah_from) || 1, b = parseInt(l.ayah_to) || SURAHS[n - 1].v;
+      if (m === n) add(m, Math.min(a, b), Math.max(a, b));
+      else {
+        add(m, a, 286); add(n, 1, b);
+        for (let k = Math.min(m, n) + 1; k < Math.max(m, n); k++) add(k, 1, 286);
+      }
+    });
+    let done = 0, total = 0;
+    target.forEach(g => { total += W[g]; if (seen.has(g)) done += W[g]; });
+    return total ? done / total : 0;
+  }
+  // اقتراح المحفوظ من الخطة السابقة وسجل الحفظ (للمحفظ تأكيده أو تصحيحه)
+  function suggestMemorized(logs, prev) {
+    const m = { mem_nas_surah: prev?.mem_nas_surah || null, mem_nas_ayah: prev?.mem_nas_ayah || null,
+      mem_bq_surah: prev?.mem_bq_surah || null, mem_bq_ayah: prev?.mem_bq_ayah || null };
+    const pts = [];
+    [...logs].sort((x, y) => (x.date + x.created_at).localeCompare(y.date + y.created_at))
+      .forEach(l => [[l.surah_from, l.ayah_from], [l.surah_to, l.ayah_to]].forEach(([nm, a]) => {
+        const n = NUM[nm]; a = parseInt(a); if (n && valid(n, a)) pts.push([n, a]);
+      }));
+    if (!pts.length) return { ...m, check: false };
+    const upper = pts.filter(x => x[0] >= 58), lower = pts.filter(x => x[0] < 58);
+    let bq = [], nas = upper, check = false;
+    if (lower.length) {
+      check = true;
+      const movingUp = lower[lower.length - 1][0] > lower[0][0]; // يتقدم من البقرة نحو الناس
+      if (lower.some(x => x[0] <= 9) || movingUp || m.mem_bq_surah) bq = lower; else nas = pts;
+    }
+    const best = (dir, cur, list) => list.reduce((b, x) => !b || posAfter(dir, x[0], x[1]) > posAfter(dir, b[0], b[1]) ? x : b, cur);
+    const N = best('desc', m.mem_nas_surah ? [m.mem_nas_surah, m.mem_nas_ayah] : null, nas);
+    const B = best('asc', m.mem_bq_surah ? [m.mem_bq_surah, m.mem_bq_ayah] : null, bq);
+    return { mem_nas_surah: N?.[0] || null, mem_nas_ayah: N?.[1] || null, mem_bq_surah: B?.[0] || null, mem_bq_ayah: B?.[1] || null, check };
+  }
+
   const d10 = x => String(x || '').slice(0, 10);
   const inAny = (d, list) => list.some(h => d >= d10(h.from_date) && d <= d10(h.to_date));
   // أيام الدراسة: الأحد إلى الأربعاء، دون عطل المركز
@@ -8495,14 +8582,23 @@ function showReportModal(r) {
     }
     return out;
   }
-  function evaluate(plan, logs, days, leaves, todayS) {
+  const stateOf = (done, expected, elapsed) => { const gap = expected - done; return done >= 0.999 ? 'done' : elapsed < 5 ? 'start' : gap <= 0.10 ? 'green' : gap <= 0.25 ? 'yellow' : 'red'; };
+  // الحالة العامة هي حالة الأضعف بين الحفظ والمراجعة
+  const combine = (a, b) => !b ? a : ['red', 'yellow', 'start', 'green', 'done'].find(x => x === a || x === b);
+  function evaluate(plan, logs, days, leaves, todayS, revLogs, termNo) {
     const r = range(plan); if (!r) return null;
     const mine = days.filter(d => !inAny(d, leaves));
     const elapsed = mine.filter(d => d < todayS).length, total = mine.length, left = total - elapsed;
-    const done = doneFraction(plan, logs), expected = total ? elapsed / total : 0, gap = expected - done;
-    const state = done >= 0.999 ? 'done' : elapsed < 5 ? 'start' : gap <= 0.10 ? 'green' : gap <= 0.25 ? 'yellow' : 'red';
-    const lines = r.pages * 15;
-    return { done, expected, state, pages: r.pages, left,
+    const done = doneFraction(plan, logs), expected = total ? elapsed / total : 0;
+    const hState = stateOf(done, expected, elapsed), lines = r.pages * 15;
+    const rt = reviewTarget(plan, termNo || 1);
+    let rev = null;
+    if (rt) {
+      const rd = reviewFraction(rt.list, revLogs || []);
+      rev = { memFaces: rt.memFaces, done: rd, state: stateOf(rd, expected, elapsed), faces: rt.faces, list: rt.list,
+        need: left ? rt.faces * (1 - rd) / left : null, planned: total ? rt.faces / total : 0 };
+    }
+    return { done, expected, hState, state: combine(hState, rev?.state), pages: r.pages, left, rev,
       need: left ? lines * (1 - done) / left : null, planned: total ? lines / total : 0 };
   }
 
@@ -8551,18 +8647,19 @@ function showReportModal(r) {
     const students = await fetchAllRows(() => sb.from('students').select('id,full_name,circle_id').in('circle_id', circles.map(c => c.id)).order('full_name'));
     const ids = students.map(s => s.id);
     const from = d10(term.start_date), to = d10(term.end_date), t = today();
-    const [plans, logs, att, leaves, holidays] = ids.length ? await Promise.all([
+    const [plans, logs, att, leaves, holidays, revs] = ids.length ? await Promise.all([
       byStudents(ids, c => sb.from('student_plans').select('*').eq('term_id', term.id).in('student_id', c).order('id')),
       byStudents(ids, c => sb.from('memorization_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,date').in('student_id', c).gte('date', from).lte('date', to < t ? to : t).order('id')),
       byStudents(ids, c => sb.from('attendance').select('id,student_id,status,date').in('student_id', c).gte('date', from).lte('date', to).order('id')),
       byStudents(ids, c => sb.from('student_leave').select('id,student_id,from_date,to_date').in('student_id', c).order('id')),
-      fetchAllRows(() => sb.from('center_holidays').select('from_date,to_date'))
-    ]) : [[], [], [], [], []];
+      fetchAllRows(() => sb.from('center_holidays').select('from_date,to_date')),
+      byStudents(ids, c => sb.from('review_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,date').in('student_id', c).gte('date', from).lte('date', to < t ? to : t).order('id'))
+    ]) : [[], [], [], [], [], []];
     const group = a => a.reduce((m, r) => { (m[r.student_id] ||= []).push(r); return m; }, {});
     const P = {}; plans.forEach(p => P[p.student_id] = p);
-    const L = group(logs), A = group(att), V = group(leaves), days = studyDays(from, to, holidays);
+    const L = group(logs), R = group(revs), A = group(att), V = group(leaves), days = studyDays(from, to, holidays);
     const rows = students.map(s => {
-      const plan = P[s.id], ev = plan ? evaluate(plan, L[s.id] || [], days, V[s.id] || [], t) : null;
+      const plan = P[s.id], ev = plan ? evaluate(plan, L[s.id] || [], days, V[s.id] || [], t, R[s.id] || [], term.term_no) : null;
       const a = A[s.id] || [], marked = a.filter(x => x.status === 'present' || x.status === 'absent');
       return { s, plan, ev, state: ev ? ev.state : 'none', att: marked.length ? marked.filter(x => x.status === 'present').length / marked.length : null };
     });
@@ -8593,12 +8690,19 @@ function showReportModal(r) {
     const m = ST[r.state], p = r.plan, e = r.ev;
     let body = '';
     if (e) {
-      body = `<div style="position:relative;height:9px;background:#e9ece8;border-radius:9px;margin:7px 0">
-          <div style="width:${pct(e.done)};height:100%;background:${m.c};border-radius:9px"></div>
-          <div title="المتوقع" style="position:absolute;top:-3px;bottom:-3px;right:${pct(e.expected)};width:2px;background:#111"></div></div>
-        <div style="font-size:12px;color:var(--mid);line-height:1.9">المنجز <b>${pct(e.done)}</b> · المتوقع حتى اليوم ${pct(e.expected)}${r.att === null ? '' : ' · الحضور ' + pct(r.att)}<br>
-          من ${E(sname(p.start_surah))} ${p.start_ayah} إلى <b>${E(sname(p.target_surah))} ${p.target_ayah}</b> (${num(e.pages)} صفحة)
-          ${(r.state === 'red' || r.state === 'yellow') && e.need !== null ? `<br><b style="color:${m.c}">ليلحق: ${num(e.need)} سطر في اليوم بدل ${num(e.planned)}</b> (باقي ${e.left} يوم دراسي)` : ''}</div>`;
+      const bar = (label, done, st) => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:7px"><b>${label}</b><span style="color:${ST[st].c};font-weight:700">${ST[st].i} ${pct(done)}</span></div>
+        <div style="position:relative;height:9px;background:#e9ece8;border-radius:9px;margin:4px 0">
+          <div style="width:${pct(done)};height:100%;background:${ST[st].c};border-radius:9px"></div>
+          <div title="المتوقع" style="position:absolute;top:-3px;bottom:-3px;right:${pct(e.expected)};width:2px;background:#111"></div></div>`;
+      const late = st => (st === 'red' || st === 'yellow');
+      const info = x => `<div style="font-size:12px;color:var(--mid);line-height:1.9">${x}</div>`;
+      const catchUp = (st, need, planned, unit) => late(st) && need !== null ? `<br><b style="color:${ST[st].c}">ليلحق: ${num(need)} ${unit} في اليوم بدل ${num(planned)}</b>` : '';
+      body = info(`المتوقع حتى اليوم ${pct(e.expected)} · باقي ${e.left} يوم دراسي${r.att === null ? '' : ' · الحضور ' + pct(r.att)}`)
+        + bar('الحفظ', e.done, e.hState)
+        + info(`من ${E(sname(p.start_surah))} ${p.start_ayah} إلى <b>${E(sname(p.target_surah))} ${p.target_ayah}</b> (${num(e.pages)} وجه)${catchUp(e.hState, e.need, e.planned, 'سطر')}`)
+        + (e.rev ? bar('المراجعة', e.rev.done, e.rev.state)
+          + info(`${E(describe(e.rev.list))} (${num(e.rev.faces)} وجه من محفوظ ${num(e.rev.memFaces)})${catchUp(e.rev.state, e.rev.need, e.rev.planned, 'وجه')}`)
+          : info('<b>المراجعة:</b> لم يُحدَّد محفوظ سابق'));
     }
     const tag = p && p.status !== 'approved' ? `<span style="font-size:11px;color:#6d28d9;font-weight:700"> · ${PS[p.status]}</span>` : '';
     const note = p?.status === 'returned' && p.supervisor_note ? `<div style="font-size:12px;color:#6d28d9">ملاحظة المشرف: ${E(p.supervisor_note)}</div>` : '';
@@ -8616,7 +8720,7 @@ function showReportModal(r) {
     const admin = CP.role === 'admin';
     const setup = admin ? `<button class="btn btn-o btn-sm" onclick="planTermOpen()">⚙️ إعداد الفصل</button>` : '';
     if (!d.term) {
-      box.innerHTML = admin ? `<div class="card" style="margin-bottom:14px"><div class="ch"><h3>📖 خطة الحفظ الفصلية</h3>${setup}</div><div class="cb" style="font-size:13px;color:var(--mid)">لم يُحدَّد فصل دراسي. الميزة مخفية عن المحفظين والمشرفين حتى تاريخ التفعيل.</div></div>` : '';
+      box.innerHTML = admin ? `<div class="card" style="margin-bottom:14px"><div class="ch"><h3>📖 خطة الحفظ والمراجعة</h3>${setup}</div><div class="cb" style="font-size:13px;color:var(--mid)">لم يُحدَّد فصل دراسي. الميزة مخفية عن المحفظين والمشرفين حتى تاريخ التفعيل.</div></div>` : '';
       return;
     }
     const c = counts(d.rows), t = today();
@@ -8643,7 +8747,7 @@ function showReportModal(r) {
           ${sortRows(x.rows).map(r => studentRow(r, true)).join('')}
         </details>`).join('');
     }
-    box.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="ch"><h3>📖 خطة الحفظ</h3>${setup}</div><div class="cb">
+    box.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="ch"><h3>📖 خطة الحفظ والمراجعة</h3>${setup}</div><div class="cb">
       <div style="font-size:12px;color:var(--mid);margin-bottom:8px">${termLine(d)}</div>${hidden}
       <div style="font-size:15px;margin-bottom:8px"><b>${c.ok} من ${c.planned}</b> طالباً لديهم خطة على الطريق الصحيح</div>${chips(c)}${dl}${body}</div></div>`;
   }
@@ -8701,15 +8805,24 @@ function showReportModal(r) {
   window.planEntryOpen = async function () {
     const d = SP, rows = d.rows, ids = rows.map(r => r.s.id), start = d10(d.term.start_date);
     let before = [];
-    try { before = await byStudents(ids, c => sb.from('memorization_log').select('id,student_id,surah_from,surah_to,ayah_to,date,created_at').in('student_id', c).lt('date', start).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id')); }
+    try { before = await byStudents(ids, c => sb.from('memorization_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,date,created_at').in('student_id', c).lt('date', start).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id')); }
     catch (e) { alert('تعذر جلب آخر نقاط الحفظ، أدخل البداية يدوياً'); }
     const last = {}; before.sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).forEach(r => last[r.student_id] ||= r);
+    // الخطة السابقة لكل طالب (محفوظه المؤكد)
+    const prevTerm = (d.all || []).find(t => d10(t.start_date) < start);
+    let prevPlans = [];
+    if (prevTerm) { try { prevPlans = await byStudents(ids, c => sb.from('student_plans').select('*').eq('term_id', prevTerm.id).in('student_id', c).order('id')); } catch (e) { console.error(e); } }
+    const PP = {}; prevPlans.forEach(p => PP[p.student_id] = p);
+    const H = {}; before.forEach(r => (H[r.student_id] ||= []).push(r));
     d.last = last; dirty = false;
-    const html = `<div style="font-size:12px;color:var(--mid);line-height:1.9;margin-bottom:8px">حدّد لكل طالب بداية حفظه في هذا الفصل وهدفه. البداية مقترحة من آخر تسجيل قبل الفصل، فتأكد منها. من تتركه بلا هدف لا تُحفظ له خطة.</div>`
+    const html = `<div style="font-size:12px;color:var(--mid);line-height:1.9;margin-bottom:8px">حدّد لكل طالب هدف الحفظ، وأكّد محفوظه السابق. البداية والمحفوظ مقترحان من سجل البرنامج فتأكد منهما. المراجعة المطلوبة تُحسب تلقائياً: ثلث المحفوظ، ولك أن تزيد. من تتركه بلا هدف لا تُحفظ له خطة.</div>`
       + rows.map((r, i) => {
         const p = r.plan, l = last[r.s.id], lk = p?.status === 'approved';
         if (lk) return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2);font-size:13px"><strong>${E(r.s.full_name)}</strong> 🔒 معتمدة — إلى ${E(sname(p.target_surah))} ${p.target_ayah}</div>`;
-        const dir = p?.direction || 'desc';
+        const prev = PP[r.s.id], prevLogs = (H[r.s.id] || []).filter(x => !prev || x.date >= d10(prevTerm.start_date));
+        const mem = p ? p : suggestMemorized(prevLogs, prev);
+        const lastNum = l && NUM[l.surah_to];
+        const dir = p?.direction || prev?.direction || (mem.mem_bq_surah && lastNum && lastNum < 58 ? 'asc' : 'desc');
         let st = p ? [p.start_surah, p.start_ayah] : null;
         if (!st && l && NUM[l.surah_to] && valid(NUM[l.surah_to], l.ayah_to)) st = nextPoint(dir, NUM[l.surah_to], l.ayah_to);
         const inp = (k, val) => `<input type="number" inputmode="numeric" min="1" id="pl-${k}-${i}" value="${val ?? ''}" placeholder="آية" style="width:72px" oninput="planRowChange(${i})">`;
@@ -8719,38 +8832,56 @@ function showReportModal(r) {
           <div style="margin:6px 0"><select id="pl-d-${i}" onchange="planRowChange(${i})"><option value="desc"${dir === 'desc' ? ' selected' : ''}>من الناس نزولاً نحو البقرة</option><option value="asc"${dir === 'asc' ? ' selected' : ''}>من البقرة نحو الناس</option></select></div>
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:38px">البداية</span>${sel('ss', st?.[0])}${inp('sa', st?.[1])}</div>
           <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:38px">الهدف</span>${sel('ts', p?.target_surah)}${inp('ta', p?.target_ayah)}</div>
-          <div id="pl-info-${i}" style="font-size:12px;margin-top:5px"></div></div>`;
+          <div id="pl-info-${i}" style="font-size:12px;margin-top:5px"></div>
+          <div style="background:var(--gray);border-radius:10px;padding:8px;margin-top:8px">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${mem.check && !p ? ' <span style="color:#b7791f">⚠️ تأكد منه</span>' : ''}</div>
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah)}${inp('na', mem.mem_nas_ayah)}</div>
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah)}${inp('ba', mem.mem_bq_ayah)}</div>
+            <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:84px;white-space:nowrap">المراجعة</span><select id="pl-rs-${i}" style="flex:1" onchange="planRowChange(${i})">${[[1, 'ثلث المحفوظ (المقرر)'], [2, 'ثلثا المحفوظ'], [3, 'المحفوظ كله']].map(([k, t]) => `<option value="${k}"${(p?.review_share || 1) === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+            <div id="pl-rev-${i}" style="font-size:12px;margin-top:6px;line-height:1.8"></div>
+          </div></div>`;
       }).join('') + `<button class="btn-pri" id="pl-save" style="margin-top:12px" onclick="planEntrySave()">حفظ وإرسال للمشرف</button>`;
     const css = '<style>#m-plan-entry .mb select,#m-plan-entry .mb input{font-family:Cairo,sans-serif;font-size:14px;padding:8px;border:1.5px solid var(--gray2);border-radius:10px;background:#fff}</style>';
-    overlay('m-plan-entry', '✏️ خطط الحفظ — ' + E(d.term.name), css + html, () => !dirty || confirm('لم تحفظ ما أدخلته. إغلاق؟'));
+    overlay('m-plan-entry', '✏️ خطط الحفظ والمراجعة — ' + E(d.term.name), css + html, () => !dirty || confirm('لم تحفظ ما أدخلته. إغلاق؟'));
     rows.forEach((r, i) => planRowInfo(i));
   };
   function readRow(i) {
     const g = k => parseInt(document.getElementById(`pl-${k}-${i}`)?.value);
     const el = document.getElementById('pl-d-' + i); if (!el) return null;
-    return { direction: el.value, start_surah: g('ss'), start_ayah: g('sa'), target_surah: g('ts'), target_ayah: g('ta') };
+    const o = k => g(k) || null;
+    return { direction: el.value, start_surah: g('ss'), start_ayah: g('sa'), target_surah: g('ts'), target_ayah: g('ta'),
+      mem_nas_surah: o('ns'), mem_nas_ayah: o('na'), mem_bq_surah: o('bs'), mem_bq_ayah: o('ba'), review_share: g('rs') || 1 };
+  }
+  const badMem = p => [['mem_nas_surah', 'mem_nas_ayah'], ['mem_bq_surah', 'mem_bq_ayah']].some(([s, a]) => (p[s] || p[a]) && !valid(p[s], p[a]));
+  function planRevInfo(i, p) {
+    const box = document.getElementById('pl-rev-' + i); if (!box) return;
+    if (badMem(p)) { box.innerHTML = '<span style="color:#b42318">أكمل السورة والآية في المحفوظ، وتأكد من رقم الآية</span>'; return; }
+    const r = reviewTarget(p, SP.term.term_no || 1), total = SP.days.length;
+    box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">مراجعة هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' في اليوم)' : ''}: ${E(describe(r.list))}</span>`
+      : '<span style="color:var(--mid)">لا محفوظ سابق، فلا مراجعة محسوبة</span>';
   }
   function planRowInfo(i) {
     const p = readRow(i), box = document.getElementById('pl-info-' + i); if (!p || !box) return;
+    planRevInfo(i, p);
     if (!p.target_surah) { box.textContent = ''; return; }
     const r = range(p);
     if (!r) { box.innerHTML = `<span style="color:#b42318">تحقق من البداية والهدف: رقم الآية خارج السورة، أو الهدف قبل البداية حسب اتجاه الحفظ</span>`; return; }
     const total = SP.days.length;
-    box.innerHTML = `<span style="color:#1f7a45">≈ ${num(r.pages)} صفحة · ${total ? num(r.pages * 15 / total) : '—'} سطر في كل يوم دراسي</span>`;
+    box.innerHTML = `<span style="color:#1f7a45">≈ ${num(r.pages)} وجه · ${total ? num(r.pages * 15 / total) : '—'} سطر في كل يوم دراسي</span>`;
   }
   window.planRowChange = i => { dirty = true; planRowInfo(i); };
   window.planSurah = (i, k) => {
     const n = parseInt(document.getElementById(`pl-${k}-${i}`).value);
-    document.getElementById(`pl-${k === 'ss' ? 'sa' : 'ta'}-${i}`).value = n ? (k === 'ss' ? 1 : SURAHS[n - 1].v) : '';
+    document.getElementById(`pl-${k[0]}a-${i}`).value = n ? (k === 'ss' ? 1 : SURAHS[n - 1].v) : '';
     planRowChange(i);
   };
   window.planEntrySave = async function () {
     const out = [], bad = [];
     SP.rows.forEach((r, i) => {
       const p = readRow(i); if (!p || !p.target_surah) return;
-      if (!range(p)) { bad.push(r.s.full_name); return; }
+      if (!range(p) || badMem(p)) { bad.push(r.s.full_name); return; }
       const o = r.plan;
-      if (o && o.status === 'submitted' && ['direction', 'start_surah', 'start_ayah', 'target_surah', 'target_ayah'].every(k => o[k] === p[k])) return;
+      if (o && o.status === 'submitted' && Object.keys(p).every(k => (o[k] ?? null) === p[k])) return;
       out.push({ term_id: SP.term.id, student_id: r.s.id, ...p, status: 'submitted' });
     });
     if (bad.length) { alert('صحّح خطة: ' + bad.join('، ')); return; }
@@ -8775,6 +8906,7 @@ function showReportModal(r) {
     overlay('m-plan-term', '⚙️ إعداد الفصل الدراسي', `
       <div class="fg"><label>الفصل</label><select onchange="planTermOpen(this.value)"><option value="new">＋ فصل جديد</option>${(terms || []).map(t => `<option value="${t.id}"${x?.id === t.id ? ' selected' : ''}>${E(t.name)}</option>`).join('')}</select></div>
       ${f('name', 'اسم الفصل (مثل: الفصل الثاني 2026/2027)', x?.name, 'text')}
+      <div class="fg"><label>ترتيب الفصل في السنة (يحدد ثلث المراجعة)</label><select id="tm-no"><option value="">اختر</option>${[[1, 'الأول'], [2, 'الثاني'], [3, 'الثالث']].map(([k, t]) => `<option value="${k}"${x?.term_no === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       ${f('start', 'بداية الفصل', x && d10(x.start_date))}${f('end', 'نهاية الفصل (آخر يوم دراسي)', x && d10(x.end_date))}
       ${f('open', 'تاريخ التفعيل (تظهر للمحفظين والمشرفين)', x && d10(x.open_date))}${f('deadline', 'آخر موعد لإدخال الخطط', x && d10(x.plan_deadline))}
       <details style="margin-bottom:10px"${pilot.length ? ' open' : ''}><summary style="cursor:pointer;font-size:13px">تجربة على حلقات محددة (اتركها فارغة = كل الحلقات)</summary>
@@ -8784,7 +8916,7 @@ function showReportModal(r) {
   };
   window.planTermSave = async function (id) {
     const g = k => document.getElementById('tm-' + k).value.trim();
-    const row = { name: g('name'), start_date: g('start'), end_date: g('end'), open_date: g('open'), plan_deadline: g('deadline') };
+    const row = { name: g('name'), term_no: parseInt(g('no')) || '', start_date: g('start'), end_date: g('end'), open_date: g('open'), plan_deadline: g('deadline') };
     if (Object.values(row).some(x => !x)) { alert('أكمل جميع الحقول'); return; }
     if (row.end_date <= row.start_date) { alert('نهاية الفصل يجب أن تكون بعد بدايته'); return; }
     if (row.plan_deadline < row.open_date) { alert('آخر موعد لإدخال الخطط قبل تاريخ التفعيل'); return; }
@@ -8810,7 +8942,7 @@ function showReportModal(r) {
       const d = await load(); if (my !== evSeq || !d?.term) return;
       const cids = d.circles.filter(c => c.teacher_id === tid).map(c => c.id);
       const c = counts(d.rows.filter(r => cids.includes(r.s.circle_id))); if (!c.total) return;
-      box.innerHTML = `<div style="margin-bottom:4px">📖 خطة الحفظ حتى اليوم: <b>${c.ok} من ${c.planned}</b> على الخطة (للاسترشاد، والدرجة بتقديرك)</div>${chips(c)}`;
+      box.innerHTML = `<div style="margin-bottom:4px">📖 خطة الحفظ والمراجعة حتى اليوم: <b>${c.ok} من ${c.planned}</b> على الخطة (للاسترشاد، والدرجة بتقديرك)</div>${chips(c)}`;
     } catch (e) { console.error(e); }
   }
 
@@ -8819,7 +8951,7 @@ function showReportModal(r) {
   const _setEvPeriod = window.setEvPeriod;
   window.setEvPeriod = function (...a) { const r = _setEvPeriod.apply(this, a); evalHint(); return r; };
   document.addEventListener('change', e => { if (e.target?.id === 'ev-teacher') evalHint(); });
-  window.TurathPlan = { range, doneFraction, studyDays, evaluate };
+  window.TurathPlan = { range, doneFraction, memorized, reviewTarget, reviewFraction, describe, suggestMemorized, studyDays, evaluate };
 })();
 </script>
 </body>
