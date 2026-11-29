@@ -8499,20 +8499,27 @@ function showReportModal(r) {
     return out;
   }
   const weight = list => list.reduce((t, g) => t + W[g], 0);
-  // ثلث الفصل (term_no)، وإن زاد المحفظ المقدار أُضيف الثلث التالي
+  // أول جزء من القائمة بنسبة part من وزنها؛ السورة القصيرة (حتى 3 أوجه) لا تُقسم
+  function head(list, part) {
+    const total = weight(list); let t = 0; const blocks = {};
+    list.forEach(g => { const b = (blocks[ayahAt(g)[0]] ||= { from: t, w: 0 }); b.w += W[g]; t += W[g]; });
+    t = 0;
+    return list.filter(g => { const b = blocks[ayahAt(g)[0]], mid = b.w <= 3000 ? b.from + b.w / 2 : t + W[g] / 2; t += W[g]; return mid < total * part; });
+  }
+  const toRanges = set => [...set].sort((a, b) => a - b).reduce((r, g) => { const l = r[r.length - 1]; if (l && g === l[1] + 1) l[1] = g; else r.push([g, g]); return r; }, []);
+  const fromRanges = r => { const s = new Set(); (r || []).forEach(([a, b]) => { for (let g = a; g <= b; g++) s.add(g); }); return s; };
+  // مقرر الفصل = الباقي من المحفوظ (غير المراجَع في فصول السنة السابقة) ÷ الفصول الباقية.
+  // review_done ما رُوجع سابقاً؛ وإن لم توجد خطة سابقة افتُرض أن أثلاث الفصول السابقة رُوجعت
   function reviewTarget(p, termNo) {
     const all = memorized(p), total = weight(all); if (!total) return null;
-    const share = Math.min(3, Math.max(1, p.review_share || 1));
-    const wanted = new Set(Array.from({ length: share }, (_, k) => (termNo - 1 + k) % 3));
-    let t = 0;
-    // السورة القصيرة (حتى 3 أوجه) تقع كاملة في ثلث واحد، والطويلة تُقسم عند آية
-    const blocks = {};
-    all.forEach(g => { const b = (blocks[ayahAt(g)[0]] ||= { from: t, w: 0 }); b.w += W[g]; t += W[g]; });
-    t = 0;
-    const list = all.filter(g => { const b = blocks[ayahAt(g)[0]], mid = b.w <= 3000 ? b.from + b.w / 2 : t + W[g] / 2; t += W[g]; return wanted.has(Math.min(2, Math.floor(mid * 3 / total))); });
+    const n = Math.min(3, Math.max(1, termNo || 1));
+    const done = Array.isArray(p.review_done) ? fromRanges(p.review_done) : new Set(head(all, (n - 1) / 3));
+    const rest = all.filter(g => !done.has(g));
+    let out = n === 3 || weight(rest) <= 3000 ? rest : head(rest, 1 / (4 - n));
+    if (!out.length) out = rest;
     // المحفوظ القليل (حتى 3 أوجه) يُراجَع كله، ولا يبقى فصل بلا مقرر
-    const out = total <= 3000 || !list.length ? all : list;
-    return { list: out, faces: weight(out) / 1000, memFaces: total / 1000 };
+    if (total <= 3000 || !out.length) out = all;
+    return { list: out, faces: weight(out) / 1000, memFaces: total / 1000, covered: toRanges(new Set([...done, ...out])) };
   }
   function ayahAt(g) { let n = 114; while (OFF[n] > g) n--; return [n, g - OFF[n] + 1]; }
   // وصف النطاق على هيئة مقاطع متصلة بترتيب سير الحفظ
@@ -8827,19 +8834,29 @@ function showReportModal(r) {
     before = before.filter(r => d10(r.date) < start);
     const last = {}; before.sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).forEach(r => last[r.student_id] ||= r);
     // الخطة السابقة لكل طالب (محفوظه المؤكد)
-    const prevTerm = (d.all || []).find(t => d10(t.start_date) < start);
+    const prevTerms = (d.all || []).filter(t => d10(t.start_date) < start).slice(0, 3);
     let prevPlans = [];
-    if (prevTerm) { try { prevPlans = await byStudents(ids, c => sb.from('student_plans').select('*').eq('term_id', prevTerm.id).in('student_id', c).order('id')); } catch (e) { console.error(e); } }
-    const PP = {}; prevPlans.forEach(p => PP[p.student_id] = p);
+    if (prevTerms.length) {
+      try { prevPlans = await byStudents(ids, c => sb.from('student_plans').select('*').in('term_id', prevTerms.map(t => t.id)).in('student_id', c).order('id')); }
+      catch (e) { alert('تعذر جلب خطط الفصول السابقة، حاول مرة أخرى'); return; }
+    }
+    // أحدث خطة سابقة لكل طالب
+    const PP = {};
+    prevTerms.forEach(t => prevPlans.filter(p => p.term_id === t.id).forEach(p => PP[p.student_id] ||= { plan: p, term: t }));
+    const sameYear = t => t.term_no < d.term.term_no && new Date(start) - new Date(d10(t.start_date)) < 330 * 864e5;
     const H = {}; before.forEach(r => (H[r.student_id] ||= []).push(r));
     d.last = last; dirty = false;
-    const html = `<div style="font-size:12px;color:var(--mid);line-height:1.9;margin-bottom:8px">حدّد لكل طالب هدف الحفظ، وأكّد محفوظه السابق. البداية والمحفوظ مقترحان من سجل البرنامج فتأكد منهما. المراجعة المطلوبة تُحسب تلقائياً: ثلث المحفوظ، ولك أن تزيد. من تتركه بلا هدف لا تُحفظ له خطة.</div>`
+    const html = `<div style="font-size:12px;color:var(--mid);line-height:1.9;margin-bottom:8px">حدّد لكل طالب هدف الحفظ، وأكّد محفوظه السابق. البداية والمحفوظ من سجل البرنامج فتأكد منهما. المراجعة يحسبها البرنامج وحده (الباقي من المحفوظ موزعاً على الفصول)، فبلّغ بها طلابك. من تتركه بلا هدف لا تُحفظ له خطة.</div>`
       + rows.map((r, i) => {
         const p = r.plan, l = last[r.s.id], lk = p?.status === 'approved';
         if (lk) return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2);font-size:13px"><strong>${E(r.s.full_name)}</strong> 🔒 معتمدة — إلى ${E(sname(p.target_surah))} ${p.target_ayah}</div>`;
-        const prev = PP[r.s.id], prevLogs = (H[r.s.id] || []).filter(x => !prev || x.date >= d10(prevTerm.start_date));
+        const pv = PP[r.s.id], prev = pv?.plan, prevLogs = (H[r.s.id] || []).filter(x => !pv || x.date >= d10(pv.term.start_date));
         const inf = !(H[r.s.id] || []).length && !prev ? inferPrior(AF[r.s.id] || []) : null;
-        const mem = p ? p : inf ? inf.mem : suggestMemorized(prevLogs, prev);
+        // من له خطة سابقة يحسب البرنامج محفوظه وحده؛ التصحيح في أول خطة للطالب فقط
+        const auto = prev ? suggestMemorized(prevLogs, prev) : null;
+        const lock = !!(auto && (auto.mem_nas_surah || auto.mem_bq_surah));
+        r.done = pv && sameYear(pv.term) ? reviewTarget(prev, pv.term.term_no)?.covered || prev.review_done || null : null;
+        const mem = lock ? auto : p ? p : inf ? inf.mem : suggestMemorized(prevLogs, prev);
         const lastNum = l && NUM[l.surah_to];
         const dir = p?.direction || prev?.direction || inf?.dir || (mem.mem_bq_surah && lastNum && lastNum < 58 ? 'asc' : 'desc');
         let st = p ? [p.start_surah, p.start_ayah] : null;
@@ -8851,9 +8868,10 @@ function showReportModal(r) {
             + (now !== l ? `<br>آخر حفظ حالياً: <b>${at(now)}</b>` : '');
         // تظهر خانة المحفوظ حسب الاتجاه، والأخرى فقط لمن له محفوظ مسجل من الجهة الثانية دون تداخل
         const overlap = mem.mem_nas_surah && mem.mem_bq_surah && mem.mem_bq_surah >= mem.mem_nas_surah;
-        const keep = k => (k === 'ns' ? dir === 'asc' && mem.mem_nas_surah : dir === 'desc' && mem.mem_bq_surah) && !overlap ? 1 : 0;
-        const inp = (k, val) => `<input type="number" inputmode="numeric" min="1" id="pl-${k}-${i}" value="${val ?? ''}" placeholder="آية" style="width:72px" oninput="planRowChange(${i})">`;
-        const sel = (k, val) => `<select id="pl-${k}-${i}" style="flex:1;min-width:0" onchange="planSurah(${i},'${k}')">${surahOpts(val)}</select>`;
+        const keep = k => (k === 'ns' ? (lock || dir === 'asc') && mem.mem_nas_surah : (lock || dir === 'desc') && mem.mem_bq_surah) && !overlap ? 1 : 0;
+        const off = lock ? ' disabled' : '';
+        const inp = (k, val, x = '') => `<input${x} type="number" inputmode="numeric" min="1" id="pl-${k}-${i}" value="${val ?? ''}" placeholder="آية" style="width:72px" oninput="planRowChange(${i})">`;
+        const sel = (k, val, x = '') => `<select${x} id="pl-${k}-${i}" style="flex:1;min-width:0" onchange="planSurah(${i},'${k}')">${surahOpts(val)}</select>`;
         return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2)">
           <div style="font-size:13px;font-weight:700">${E(r.s.full_name)}${p?.status === 'returned' ? ` <span style="color:#6d28d9;font-size:11px">↩ معادة: ${E(p.supervisor_note)}</span>` : ''}</div>
           <div style="font-size:12px;background:#eef6f1;border-radius:10px;padding:6px 8px;margin-top:6px;line-height:1.8">📖 ${record}</div>
@@ -8862,10 +8880,9 @@ function showReportModal(r) {
           <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:38px">الهدف</span>${sel('ts', p?.target_surah)}${inp('ta', p?.target_ayah)}</div>
           <div id="pl-info-${i}" style="font-size:12px;margin-top:5px"></div>
           <div style="background:var(--gray);border-radius:10px;padding:8px;margin-top:8px">
-            <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${mem.check && !p ? ' <span style="color:#b7791f">⚠️ تأكد منه</span>' : ''}</div>
-            <div id="pl-nsrow-${i}" data-keep="${keep('ns')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah)}${inp('na', mem.mem_nas_ayah)}</div>
-            <div id="pl-bsrow-${i}" data-keep="${keep('bs')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah)}${inp('ba', mem.mem_bq_ayah)}</div>
-            <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:84px;white-space:nowrap">المراجعة</span><select id="pl-rs-${i}" style="flex:1" onchange="planRowChange(${i})">${[[1, 'ثلث المحفوظ (المقرر)'], [2, 'ثلثا المحفوظ'], [3, 'المحفوظ كله']].map(([k, t]) => `<option value="${k}"${(p?.review_share || 1) === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${lock ? ' <span style="color:var(--mid);font-weight:400">(يحسبه البرنامج من الخطة السابقة وسجل الحفظ)</span>' : !p ? ' <span style="color:#b7791f">⚠️ تأكد منه</span>' : ''}</div>
+            <div id="pl-nsrow-${i}" data-keep="${keep('ns')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah, off)}${inp('na', mem.mem_nas_ayah, off)}</div>
+            <div id="pl-bsrow-${i}" data-keep="${keep('bs')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah, off)}${inp('ba', mem.mem_bq_ayah, off)}</div>
             <div id="pl-rev-${i}" style="font-size:12px;margin-top:6px;line-height:1.8"></div>
           </div></div>`;
       }).join('') + `<button class="btn-pri" id="pl-save" style="margin-top:12px" onclick="planEntrySave()">حفظ وإرسال للمشرف</button>`;
@@ -8881,7 +8898,7 @@ function showReportModal(r) {
     const shown = k => document.getElementById(`pl-${k}row-${i}`)?.style.display !== 'none';
     const m = (k, row) => shown(row) ? o(k) : null;
     return { direction: el.value, start_surah: g('ss'), start_ayah: g('sa'), target_surah: g('ts'), target_ayah: g('ta'),
-      mem_nas_surah: m('ns', 'ns'), mem_nas_ayah: m('na', 'ns'), mem_bq_surah: m('bs', 'bs'), mem_bq_ayah: m('ba', 'bs'), review_share: g('rs') || 1 };
+      mem_nas_surah: m('ns', 'ns'), mem_nas_ayah: m('na', 'ns'), mem_bq_surah: m('bs', 'bs'), mem_bq_ayah: m('ba', 'bs'), review_share: 1, review_done: SP.rows[i].done || null };
   }
   const memOverlap = p => !!(p.mem_nas_surah && p.mem_bq_surah && p.mem_bq_surah >= p.mem_nas_surah);
   const badMem = p => memOverlap(p) || [['mem_nas_surah', 'mem_nas_ayah'], ['mem_bq_surah', 'mem_bq_ayah']].some(([s, a]) => (p[s] || p[a]) && !valid(p[s], p[a]));
@@ -8890,7 +8907,7 @@ function showReportModal(r) {
     if (memOverlap(p)) { box.innerHTML = '<span style="color:#b42318">خانتا المحفوظ متداخلتان، صحّح إحداهما</span>'; return; }
     if (badMem(p)) { box.innerHTML = '<span style="color:#b42318">أكمل السورة والآية في المحفوظ، وتأكد من رقم الآية</span>'; return; }
     const r = reviewTarget(p, SP.term.term_no || 1), total = SP.days.length;
-    box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">مراجعة هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' وجه في اليوم)' : ''}: ${E(describe(r.list))}</span>`
+    box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">المطلوب مراجعته هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' وجه في اليوم)' : ''}: ${E(describe(r.list))}</span>`
       : '<span style="color:var(--mid)">لا محفوظ سابق، فلا مراجعة محسوبة</span>';
   }
   function planRowInfo(i) {
@@ -8914,7 +8931,7 @@ function showReportModal(r) {
       const p = readRow(i); if (!p || !p.target_surah) return;
       if (!range(p) || badMem(p)) { bad.push(r.s.full_name); return; }
       const o = r.plan;
-      if (o && o.status === 'submitted' && Object.keys(p).every(k => (o[k] ?? null) === p[k])) return;
+      if (o && o.status === 'submitted' && Object.keys(p).every(k => JSON.stringify(o[k] ?? null) === JSON.stringify(p[k]))) return;
       out.push({ term_id: SP.term.id, student_id: r.s.id, ...p, status: 'submitted' });
     });
     if (bad.length) { alert('صحّح خطة: ' + bad.join('، ')); return; }
@@ -8939,7 +8956,7 @@ function showReportModal(r) {
     overlay('m-plan-term', '⚙️ إعداد الفصل الدراسي', `
       <div class="fg"><label>الفصل</label><select onchange="planTermOpen(this.value)"><option value="new">＋ فصل جديد</option>${(terms || []).map(t => `<option value="${t.id}"${x?.id === t.id ? ' selected' : ''}>${E(t.name)}</option>`).join('')}</select></div>
       ${f('name', 'اسم الفصل (مثل: الفصل الثاني 2026/2027)', x?.name, 'text')}
-      <div class="fg"><label>ترتيب الفصل في السنة (يحدد ثلث المراجعة)</label><select id="tm-no"><option value="">اختر</option>${[[1, 'الأول'], [2, 'الثاني'], [3, 'الثالث']].map(([k, t]) => `<option value="${k}"${x?.term_no === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="fg"><label>ترتيب الفصل في السنة (يحدد مقرر المراجعة)</label><select id="tm-no"><option value="">اختر</option>${[[1, 'الأول'], [2, 'الثاني'], [3, 'الثالث']].map(([k, t]) => `<option value="${k}"${x?.term_no === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       ${f('start', 'بداية الفصل', x && d10(x.start_date))}${f('end', 'نهاية الفصل (آخر يوم دراسي)', x && d10(x.end_date))}
       ${f('open', 'تاريخ التفعيل (تظهر للمحفظين والمشرفين)', x && d10(x.open_date))}${f('deadline', 'آخر موعد لإدخال الخطط', x && d10(x.plan_deadline))}
       ${f('exam', 'موعد الاختبارات (اختياري، به تظهر بطاقة الاختبار)', x?.exam_date && d10(x.exam_date))}
