@@ -8713,6 +8713,21 @@ function showReportModal(r) {
       c.returned ? chip(`↩️ معادة ${c.returned}`, '#6d28d9') : ''].join('')}</div>`;
   }
 
+  // نسبتان للإدارة: من أدخلت خططهم من الطلاب، ومن هم على الخطة ممن بدأ احتسابهم
+  function rateValues(c) {
+    const judged = c.planned - c.start;
+    return { entry: c.total ? c.planned / c.total : 0, ok: judged > 0 ? c.ok / judged : null, judged };
+  }
+  function rates(c) {
+    const v = rateValues(c);
+    const line = (label, val, count, good, fair) => {
+      const color = val === null ? 'var(--mid)' : val >= good ? ST.green.c : val >= fair ? ST.yellow.c : ST.red.c;
+      return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;line-height:1.9"><span>${label}</span><span><b style="color:${color};font-size:15px">${val === null ? '—' : pct(val)}</b> <span style="color:var(--mid);font-size:12px">(${count})</span></span></div>`;
+    };
+    return `<div style="margin:6px 0">${line('📝 أدخلت خططهم', v.entry, `${c.planned} من ${c.total}`, 1, 0.5)}${line('🎯 على الخطة', v.ok, v.judged > 0 ? `${c.ok} من ${v.judged}` : c.planned ? 'بداية الفصل' : 'لا خطط', 0.75, 0.5)}</div>`;
+  }
+  const byNeed = (a, b) => { const x = rateValues(a.c), y = rateValues(b.c); return x.entry - y.entry || (x.ok ?? 2) - (y.ok ?? 2); };
+
   function studentRow(r, canApprove) {
     const m = ST[r.state], p = r.plan, e = r.ev;
     let body = '';
@@ -8764,19 +8779,19 @@ function showReportModal(r) {
     } else {
       const list = d.circles.map(ci => { const rows = d.rows.filter(r => r.s.circle_id === ci.id); return { ci, rows, c: counts(rows) }; })
         .filter(x => x.rows.length)
-        .sort((a, b) => (a.c.planned ? a.c.ok / a.c.planned : -1) - (b.c.planned ? b.c.ok / b.c.planned : -1));
+        .sort(byNeed);
       body = `<div style="font-size:12px;color:var(--mid);margin:8px 0">الحلقات الأحوج للمتابعة أولاً. اضغط الحلقة لعرض طلابها.</div>` + list.map(x => `
         <details data-plan-circle="${x.ci.id}" style="border:1px solid var(--gray2);border-radius:12px;padding:10px 12px;margin-bottom:8px">
           <summary style="cursor:pointer"><strong style="font-size:13px">${E(x.ci.name)}</strong>
             <span style="font-size:12px;color:var(--mid)"> — ${E(x.ci.teacher_name || '')}</span>
-            <div style="font-size:13px;margin:5px 0"><b>${x.c.ok} من ${x.c.planned}</b> على الخطة</div>${chips(x.c)}</summary>
+            ${rates(x.c)}${chips(x.c)}</summary>
           ${x.c.pending ? `<button class="btn btn-g btn-sm" style="margin-top:8px" onclick="planApproveCircle('${x.ci.id}')">✔ اعتماد كل المنتظرة (${x.c.pending})</button>` : ''}
           ${sortRows(x.rows).map(r => studentRow(r, true)).join('')}
         </details>`).join('');
     }
     box.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="ch"><h3>📖 خطة الحفظ والمراجعة</h3>${setup}</div><div class="cb">
       <div style="font-size:12px;color:var(--mid);margin-bottom:8px">${termLine(d)}</div>${hidden}
-      <div style="font-size:15px;margin-bottom:8px"><b>${c.ok} من ${c.planned}</b> طالباً لديهم خطة على الطريق الصحيح</div>${chips(c)}${dl}${body}</div></div>`;
+      ${CP.role === 'teacher' ? `<div style="font-size:15px;margin-bottom:8px"><b>${c.ok} من ${c.planned}</b> طالباً لديهم خطة على الطريق الصحيح</div>` : rates(c)}${chips(c)}${dl}${body}</div></div>`;
   }
 
   const HOSTS = { 'teacher-home': 'teacher-content', 'sup-home': 'activity-content', dashboard: 'dash-extra' };
