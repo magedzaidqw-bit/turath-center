@@ -121,7 +121,7 @@ begin
   adm := public.is_admin(); sup := public.is_circle_supervisor(p_circle);
   exm := public.is_examiner(p_term, p_circle);
   tch := public.is_circle_teacher(p_circle) and public.current_user_role() = 'teacher';
-  if t.id is null or not (adm or sup or exm or tch) then raise exception 'غير مصرح'; end if;
+  if t.id is null or not (coalesce(adm,false) or coalesce(sup,false) or coalesce(exm,false) or coalesce(tch,false)) then raise exception 'غير مصرح'; end if;
   full_view := adm or sup;
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', s.id, 'name', s.full_name,
@@ -146,7 +146,7 @@ create function public.exam_approve(p_term uuid, p_circle uuid, p_approve boolea
 language plpgsql security definer set search_path to 'public' as $$
 declare t public.terms; r record; att numeric; beh numeric; n int := 0; bad jsonb := '[]'::jsonb;
 begin
-  if not public.is_admin() then raise exception 'الاعتماد للمدير فقط'; end if;
+  if not coalesce(public.is_admin(), false) then raise exception 'الاعتماد للمدير فقط'; end if;
   select * into t from public.terms where id = p_term;
   if not p_approve then
     update public.exam_results set approved_at = null, approved_by = null, attendance = null, behavior = null, total = null, passed = null
