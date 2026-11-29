@@ -8849,6 +8849,9 @@ function showReportModal(r) {
         const record = !now ? 'لا يوجد تسميع مسجل لهذا الطالب، أدخل محفوظه يدوياً'
           : (l ? `آخر حفظ قبل الفصل: <b>${at(l)}</b>` : 'لا تسميع قبل بداية الفصل' + (inf ? `، وأول تسميع: ${E(sname(inf.start[0]))} ${inf.start[1]} (${d10(inf.date)})${!p && inf.mem.check ? '، فالمقترح أن ما قبله محفوظ' : ''}` : ''))
             + (now !== l ? `<br>آخر حفظ حالياً: <b>${at(now)}</b>` : '');
+        // تظهر خانة المحفوظ حسب الاتجاه، والأخرى فقط لمن له محفوظ مسجل من الجهة الثانية دون تداخل
+        const overlap = mem.mem_nas_surah && mem.mem_bq_surah && mem.mem_bq_surah >= mem.mem_nas_surah;
+        const keep = k => (k === 'ns' ? dir === 'asc' && mem.mem_nas_surah : dir === 'desc' && mem.mem_bq_surah) && !overlap ? 1 : 0;
         const inp = (k, val) => `<input type="number" inputmode="numeric" min="1" id="pl-${k}-${i}" value="${val ?? ''}" placeholder="آية" style="width:72px" oninput="planRowChange(${i})">`;
         const sel = (k, val) => `<select id="pl-${k}-${i}" style="flex:1;min-width:0" onchange="planSurah(${i},'${k}')">${surahOpts(val)}</select>`;
         return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2)">
@@ -8860,8 +8863,8 @@ function showReportModal(r) {
           <div id="pl-info-${i}" style="font-size:12px;margin-top:5px"></div>
           <div style="background:var(--gray);border-radius:10px;padding:8px;margin-top:8px">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px">📚 المحفوظ قبل هذا الفصل${mem.check && !p ? ' <span style="color:#b7791f">⚠️ تأكد منه</span>' : ''}</div>
-            <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah)}${inp('na', mem.mem_nas_ayah)}</div>
-            <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah)}${inp('ba', mem.mem_bq_ayah)}</div>
+            <div id="pl-nsrow-${i}" data-keep="${keep('ns')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من الناس إلى</span>${sel('ns', mem.mem_nas_surah)}${inp('na', mem.mem_nas_ayah)}</div>
+            <div id="pl-bsrow-${i}" data-keep="${keep('bs')}" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:84px;white-space:nowrap">من البقرة إلى</span>${sel('bs', mem.mem_bq_surah)}${inp('ba', mem.mem_bq_ayah)}</div>
             <div style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;width:84px;white-space:nowrap">المراجعة</span><select id="pl-rs-${i}" style="flex:1" onchange="planRowChange(${i})">${[[1, 'ثلث المحفوظ (المقرر)'], [2, 'ثلثا المحفوظ'], [3, 'المحفوظ كله']].map(([k, t]) => `<option value="${k}"${(p?.review_share || 1) === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
             <div id="pl-rev-${i}" style="font-size:12px;margin-top:6px;line-height:1.8"></div>
           </div></div>`;
@@ -8874,12 +8877,17 @@ function showReportModal(r) {
     const g = k => parseInt(document.getElementById(`pl-${k}-${i}`)?.value);
     const el = document.getElementById('pl-d-' + i); if (!el) return null;
     const o = k => g(k) || null;
+    ['ns', 'bs'].forEach(k => { const row = document.getElementById(`pl-${k}row-${i}`); if (row) row.style.display = (el.value === (k === 'ns' ? 'desc' : 'asc') || row.dataset.keep === '1') ? 'flex' : 'none'; });
+    const shown = k => document.getElementById(`pl-${k}row-${i}`)?.style.display !== 'none';
+    const m = (k, row) => shown(row) ? o(k) : null;
     return { direction: el.value, start_surah: g('ss'), start_ayah: g('sa'), target_surah: g('ts'), target_ayah: g('ta'),
-      mem_nas_surah: o('ns'), mem_nas_ayah: o('na'), mem_bq_surah: o('bs'), mem_bq_ayah: o('ba'), review_share: g('rs') || 1 };
+      mem_nas_surah: m('ns', 'ns'), mem_nas_ayah: m('na', 'ns'), mem_bq_surah: m('bs', 'bs'), mem_bq_ayah: m('ba', 'bs'), review_share: g('rs') || 1 };
   }
-  const badMem = p => [['mem_nas_surah', 'mem_nas_ayah'], ['mem_bq_surah', 'mem_bq_ayah']].some(([s, a]) => (p[s] || p[a]) && !valid(p[s], p[a]));
+  const memOverlap = p => !!(p.mem_nas_surah && p.mem_bq_surah && p.mem_bq_surah >= p.mem_nas_surah);
+  const badMem = p => memOverlap(p) || [['mem_nas_surah', 'mem_nas_ayah'], ['mem_bq_surah', 'mem_bq_ayah']].some(([s, a]) => (p[s] || p[a]) && !valid(p[s], p[a]));
   function planRevInfo(i, p) {
     const box = document.getElementById('pl-rev-' + i); if (!box) return;
+    if (memOverlap(p)) { box.innerHTML = '<span style="color:#b42318">خانتا المحفوظ متداخلتان، صحّح إحداهما</span>'; return; }
     if (badMem(p)) { box.innerHTML = '<span style="color:#b42318">أكمل السورة والآية في المحفوظ، وتأكد من رقم الآية</span>'; return; }
     const r = reviewTarget(p, SP.term.term_no || 1), total = SP.days.length;
     box.innerHTML = r ? `المحفوظ ≈ ${num(r.memFaces)} وجه<br><span style="color:#1f7a45">مراجعة هذا الفصل ≈ <b>${num(r.faces)} وجه</b>${total ? ' (' + num(r.faces / total) + ' وجه في اليوم)' : ''}: ${E(describe(r.list))}</span>`
