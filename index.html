@@ -8909,6 +8909,9 @@ function showReportModal(r) {
       <div class="fg"><label>ترتيب الفصل في السنة (يحدد ثلث المراجعة)</label><select id="tm-no"><option value="">اختر</option>${[[1, 'الأول'], [2, 'الثاني'], [3, 'الثالث']].map(([k, t]) => `<option value="${k}"${x?.term_no === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       ${f('start', 'بداية الفصل', x && d10(x.start_date))}${f('end', 'نهاية الفصل (آخر يوم دراسي)', x && d10(x.end_date))}
       ${f('open', 'تاريخ التفعيل (تظهر للمحفظين والمشرفين)', x && d10(x.open_date))}${f('deadline', 'آخر موعد لإدخال الخطط', x && d10(x.plan_deadline))}
+      ${f('exam', 'موعد الاختبارات (اختياري، به تظهر بطاقة الاختبار)', x?.exam_date && d10(x.exam_date))}
+      ${f('pass', 'درجة النجاح من 100', x?.pass_total ?? 80, 'number')}
+      ${f('part', 'حد أدنى في كل من الحفظ والمراجعة % (0 = بلا حد)', x?.pass_part_pct ?? 0, 'number')}
       <details style="margin-bottom:10px"${pilot.length ? ' open' : ''}><summary style="cursor:pointer;font-size:13px">تجربة على حلقات محددة (اتركها فارغة = كل الحلقات)</summary>
         ${(circles || []).filter(c => c.is_official !== false).map(c => `<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:4px 0"><input type="checkbox" class="tm-pilot" value="${c.id}" style="width:auto"${pilot.includes(c.id) ? ' checked' : ''}> ${E(c.name)}</label>`).join('')}</details>
       <div style="font-size:12px;color:var(--mid);margin-bottom:10px">العطل داخل الفصل (العيد، العشر الأواخر…) تُضاف من صفحة «المحفظ المثالي» ← عطل المركز، وتُستثنى من الحساب تلقائياً.</div>
@@ -8922,12 +8925,16 @@ function showReportModal(r) {
     if (row.plan_deadline < row.open_date) { alert('آخر موعد لإدخال الخطط قبل تاريخ التفعيل'); return; }
     const clash = (SP?.all || []).find(t => t.id !== id && row.start_date <= d10(t.end_date) && row.end_date >= d10(t.start_date));
     if (clash) { alert('التواريخ تتداخل مع: ' + clash.name); return; }
+    row.exam_date = g('exam') || null;
+    row.pass_total = Number(g('pass') || 80); row.pass_part_pct = Number(g('part') || 0);
+    if (row.exam_date && row.exam_date <= row.start_date) { alert('موعد الاختبارات يجب أن يكون بعد بداية الفصل'); return; }
+    if (![row.pass_total, row.pass_part_pct].every(n => Number.isInteger(n) && n >= 0 && n <= 100)) { alert('درجة النجاح والحد الأدنى بين 0 و100'); return; }
     const p = [...document.querySelectorAll('.tm-pilot:checked')].map(x => x.value);
     row.pilot_circle_ids = p.length ? p : null;
     const { error } = id ? await sb.from('terms').update(row).eq('id', id) : await sb.from('terms').insert(row);
     if (error) { alert('تعذر الحفظ: ' + error.message); return; }
     document.getElementById('m-plan-term').remove();
-    showCard('dashboard');
+    showCard('dashboard'); showExamCard('dashboard');
   };
 
   // ---------- مؤشر الخطة داخل نموذج تقييم المحفظ ----------
@@ -8946,12 +8953,216 @@ function showReportModal(r) {
     } catch (e) { console.error(e); }
   }
 
+  // ---------- اختبار نهاية الفصل ----------
+  function reached(p, logs) {
+    const r = range(p); if (!r) return null;
+    let best = r.s, at = null;
+    logs.forEach(l => [[l.surah_from, l.ayah_from], [l.surah_to, l.ayah_to]].forEach(([nm, a]) => {
+      const n = NUM[nm]; a = parseInt(a); if (!n || !valid(n, a)) return;
+      const x = posAfter(p.direction, n, a);
+      if (x > best && x <= r.e + OVER) { best = x; at = x >= r.e ? [p.target_surah, p.target_ayah] : [n, a]; }
+    }));
+    return at;
+  }
+  const r1 = x => Math.round(x * 10 + 1e-7) / 10;
+  function autoScores(a) {
+    const m = (a?.present || 0) + (a?.absent || 0);
+    return { att: m ? r1(20 * a.present / m) : null, beh: a?.behavior_avg == null ? null : r1(Number(a.behavior_avg) / 5 * 20) };
+  }
+  function verdict(term, status, h, v, att, beh) {
+    if (status === 'absent') return { t: 'غائب', ok: false };
+    if (status === 'excused') return { t: 'معذور', ok: null };
+    if ([h, v, att, beh].some(x => x === null || x === undefined || x === '' || isNaN(x))) return null;
+    const total = r1(+h + +v + +att + +beh), min = 30 * (term.pass_part_pct || 0) / 100;
+    const ok = total >= term.pass_total && +h >= min && +v >= min;
+    return { total, ok, t: ok ? 'ناجح' : 'لم ينجح' };
+  }
+  const plusDays = (s, n) => { const d = new Date(d10(s) + 'T12:00:00'); d.setDate(d.getDate() + n); return ymdLocal(d); };
+  let EX = null, exDirty = false, exSeq = 0;
+  // فصل الاختبار: الجاري الذي حُدد له موعد اختبار (يبقى 30 يوماً بعده)، وللمدير القادم أيضاً
+  async function examTerm() {
+    const { data, error } = await sb.from('terms').select('*').order('start_date', { ascending: false });
+    if (error || !data) return null;
+    const t = today(), live = data.filter(x => x.exam_date && plusDays(x.exam_date, 30) >= t);
+    return live.find(x => d10(x.open_date) <= t) || (CP.role === 'admin' ? live.pop() : null) || null;
+  }
+  async function showExamCard(page) {
+    if (!HOSTS[page] || (page === 'sup-home' && CP.role === 'admin') || !['admin', 'supervisor', 'teacher'].includes(CP.role)) return;
+    const anchor = document.getElementById(HOSTS[page]); if (!anchor) return;
+    let box = document.getElementById('exam-card-' + page);
+    if (!box) { box = document.createElement('div'); box.id = 'exam-card-' + page; anchor.parentNode.insertBefore(box, anchor); }
+    const my = ++exSeq;
+    try {
+      const term = await examTerm(); let list = [];
+      if (term) { const { data, error } = await sb.rpc('exam_overview', { p_term: term.id }); if (error) throw error; list = data || []; }
+      if (my !== exSeq) return;
+      if (CP.role === 'teacher') list = list.filter(c => c.is_examiner || (c.is_teacher && c.approved));
+      if (!term || !list.length) { box.innerHTML = ''; return; }
+      EX = { term, list, page };
+      const total = (k) => list.reduce((n, c) => n + (c[k] || 0), 0);
+      const row = c => `<div style="border-bottom:1px solid var(--gray2);padding:9px 0;display:flex;justify-content:space-between;gap:8px;align-items:center">
+        <div style="font-size:13px"><strong>${E(c.name)}</strong>${CP.role === 'teacher' ? `<div style="font-size:12px;color:var(--mid)">${c.is_examiner ? 'أنت المختبِر · أُدخل ' + c.entered + ' من ' + c.students : 'نتائج حلقتك المعتمدة'}</div>`
+          : `<div style="font-size:12px;color:var(--mid)">المختبِر: ${c.examiner_name ? E(c.examiner_name) : '<span style="color:#b42318">لم يُعيَّن</span>'}<br>أُدخل ${c.entered ?? 0} من ${c.students} · اعتُمد ${c.approved}</div>`}</div>
+        <button class="btn btn-o btn-sm" onclick="examSheetOpen('${c.circle_id}')">الكشف</button></div>`;
+      const head = `<div style="font-size:12px;color:var(--mid);margin-bottom:8px">${E(term.name)} · موعد الاختبارات ${d10(term.exam_date)} · النجاح ${term.pass_total} من 100</div>`;
+      const admin = CP.role === 'admin' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <button class="btn btn-g btn-sm" onclick="examAssignOpen()">👤 تعيين المختبرين</button>
+        <button class="btn btn-o btn-sm" onclick="examResultsOpen()">🏆 الناجحون</button></div>
+        <div style="font-size:13px;margin-bottom:6px">أُدخلت درجات <b>${total('entered')}</b> من ${total('students')} طالباً · اعتُمد ${total('approved')}</div>` : '';
+      box.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="ch"><h3>📝 اختبار الفصل</h3></div><div class="cb">${head}${admin}
+        ${CP.role === 'teacher' ? list.map(row).join('') : `<details data-exam="list"><summary style="cursor:pointer;font-size:13px;font-weight:700">الحلقات (${list.length})</summary>${list.map(row).join('')}</details>`}</div></div>`;
+    } catch (e) { console.error(e); box.innerHTML = ''; }
+  }
+
+  // ---------- تعيين المختبرين (المدير) ----------
+  window.examAssignOpen = async function () {
+    const { data: teachers, error } = await sb.from('profiles').select('id,full_name').eq('role', 'teacher').order('full_name');
+    if (error) { alert('تعذر جلب المحفظين'); return; }
+    overlay('m-exam-assign', '👤 تعيين المختبرين', `<div style="font-size:12px;color:var(--mid);line-height:1.9;margin-bottom:8px">لكل حلقة محفظ من حلقة أخرى، دون تبادل بين محفظين. يُحفظ كل اختيار مباشرة.</div>`
+      + EX.list.map((c, i) => `<div class="fg"><label>${E(c.name)} <span style="color:var(--mid);font-weight:400">— ${E(c.teacher_name || '')}</span></label>
+        <select id="ex-as-${i}" style="width:100%" onchange="examAssign(${i})"><option value="">— لم يُعيَّن —</option>${teachers.filter(t => t.id !== c.teacher_id && t.id !== c.co_teacher_id)
+          .map(t => `<option value="${t.id}"${c.examiner_id === t.id ? ' selected' : ''}>${E(t.full_name)}</option>`).join('')}</select></div>`).join(''),
+      () => { showExamCard(EX.page); return true; });
+  };
+  window.examAssign = async function (i) {
+    const c = EX.list[i], el = document.getElementById('ex-as-' + i), id = el.value;
+    const swap = id && EX.list.find(o => o !== c && (o.teacher_id === id || o.co_teacher_id === id) && o.examiner_id && (o.examiner_id === c.teacher_id || o.examiner_id === c.co_teacher_id));
+    if (swap) { alert('لا يجوز التبادل: محفظ هذه الحلقة يختبر حلقة «' + swap.name + '»'); el.value = c.examiner_id || ''; return; }
+    const { error } = id ? await sb.from('exam_assignments').upsert({ term_id: EX.term.id, circle_id: c.circle_id, examiner_id: id }, { onConflict: 'term_id,circle_id' })
+      : await sb.from('exam_assignments').delete().eq('term_id', EX.term.id).eq('circle_id', c.circle_id);
+    if (error) { alert('تعذر الحفظ: ' + error.message); el.value = c.examiner_id || ''; return; }
+    c.examiner_id = id || null; c.examiner_name = id ? el.selectedOptions[0].textContent : null;
+  };
+
+  // ---------- كشف الحلقة ----------
+  window.examSheetOpen = async function (cid) {
+    const c = EX.list.find(x => x.circle_id === cid), term = EX.term;
+    const { data, error } = await sb.rpc('exam_sheet', { p_term: term.id, p_circle: cid });
+    if (error) { alert('تعذر فتح الكشف: ' + error.message); return; }
+    const admin = CP.role === 'admin', sup = CP.role === 'supervisor';
+    const canEnter = admin || c.is_examiner, showAuto = admin || sup || !c.is_examiner;
+    const rows = data.map(s => {
+      const p = s.plan, res = s.result, auto = autoScores(s.auto);
+      let hifz = 'لا خطة', rev = '—';
+      if (p) {
+        const at = reached(p, s.hifz_logs);
+        hifz = at ? `من ${sname(p.start_surah)} ${p.start_ayah} إلى ${sname(at[0])} ${at[1]} (${Math.round(doneFraction(p, s.hifz_logs) * 100)}% من الخطة)` : 'لم يُسجَّل إنجاز في خطته';
+        const rt = reviewTarget(p, term.term_no);
+        rev = rt ? `${describe(rt.list)} (راجع ${Math.round(reviewFraction(rt.list, s.review_logs) * 100)}%)` : 'لا محفوظ سابق';
+      }
+      const approved = !!res?.approved_at;
+      return { s, res, auto, hifz, rev, approved, att: approved ? res.attendance : auto.att, beh: approved ? res.behavior : auto.beh };
+    });
+    EX.sheet = { c, rows, canEnter, showAuto }; exDirty = false;
+    const num = (k, i, val, dis) => `<input type="number" inputmode="decimal" min="0" max="30" step="0.5" id="ex-${k}-${i}" value="${val ?? ''}" ${dis ? 'disabled' : ''} oninput="examRowChange(${i})" style="width:72px">`;
+    const body = rows.map((x, i) => {
+      const dis = !canEnter || x.approved, st = x.res?.status || 'present';
+      return `<div style="padding:10px 0;border-bottom:1px solid var(--gray2)">
+        <div style="font-size:13px;font-weight:700">${E(x.s.name)}${x.approved ? ' 🔒' : ''}</div>
+        <div style="font-size:12px;color:var(--mid);line-height:1.8;margin:4px 0"><b>الحفظ:</b> ${E(x.hifz)}<br><b>المراجعة:</b> ${E(x.rev)}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px">
+          <select id="ex-st-${i}" ${dis ? 'disabled' : ''} onchange="examRowChange(${i})">${[['present', 'حاضر'], ['absent', 'غائب'], ['excused', 'معذور']].map(([k, t]) => `<option value="${k}"${st === k ? ' selected' : ''}>${t}</option>`).join('')}</select>
+          <span>حفظ /30 ${num('h', i, x.res?.hifz, dis || st !== 'present')}</span><span>مراجعة /30 ${num('v', i, x.res?.review, dis || st !== 'present')}</span></div>
+        ${showAuto ? `<div id="ex-sum-${i}" style="font-size:12px;margin-top:6px"></div>` : ''}</div>`;
+    }).join('');
+    const pending = rows.some(x => x.res && !x.approved), done = rows.some(x => x.approved);
+    const css = '<style>#m-exam-sheet .mb select,#m-exam-sheet .mb input{font-family:Cairo,sans-serif;font-size:14px;padding:7px;border:1.5px solid var(--gray2);border-radius:10px;background:#fff}#m-exam-sheet input:disabled{background:#eee}</style>';
+    overlay('m-exam-sheet', '📝 ' + E(c.name), css
+      + `<div style="font-size:12px;color:var(--mid);line-height:1.9">${E(term.name)} · ${canEnter ? 'يُختبر الطالب فيما أنجزه من حفظ، وفي مقرر مراجعته.' : 'للاطلاع فقط.'}${showAuto ? ` الحضور والسلوك (20 لكل منهما) من سجل الفصل. النجاح ${term.pass_total} من 100${term.pass_part_pct ? `، وبحد أدنى ${term.pass_part_pct}% في الحفظ والمراجعة` : ''}.` : ''}</div>`
+      + body
+      + `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${canEnter ? '<button class="btn btn-g" id="ex-save" onclick="examSave()">حفظ الدرجات</button>' : ''}
+        ${admin && pending ? '<button class="btn btn-g" onclick="examApprove(true)">✔ اعتماد الحلقة</button>' : ''}
+        ${admin && done ? '<button class="btn btn-o" onclick="examApprove(false)">إلغاء الاعتماد</button>' : ''}
+        <button class="btn btn-o" onclick="examPrint()">🖨️ طباعة الكشف</button></div>`,
+      () => { if (exDirty && !confirm('لم تحفظ الدرجات. إغلاق؟')) return false; showExamCard(EX.page); return true; });
+    rows.forEach((x, i) => examSum(i));
+  };
+  function examRead(i) {
+    const g = k => document.getElementById(`ex-${k}-${i}`).value;
+    const status = g('st'), n = v => v === '' || status !== 'present' ? null : Number(v);
+    return { status, hifz: n(g('h')), review: n(g('v')) };
+  }
+  function examSum(i) {
+    const box = document.getElementById('ex-sum-' + i); if (!box) return;
+    const x = EX.sheet.rows[i], p = examRead(i), show = v => v === null || v === undefined ? '<span style="color:#b42318">ناقصة</span>' : num(Number(v));
+    const v = x.approved ? (x.res.status === 'present' ? { total: Number(x.res.total), ok: x.res.passed, t: x.res.passed ? 'ناجح' : 'لم ينجح' } : verdict(EX.term, x.res.status))
+      : verdict(EX.term, p.status, p.hifz, p.review, x.att, x.beh);
+    box.innerHTML = `الحضور ${show(x.att)} · السلوك ${show(x.beh)}` + (v ? ` · ${v.total !== undefined ? `المجموع <b>${num(v.total)}</b> · ` : ''}<b style="color:${v.ok ? '#1f7a45' : v.ok === false ? '#b42318' : '#667'}">${v.t}</b>` : '');
+  }
+  window.examRowChange = function (i) {
+    exDirty = true;
+    const off = document.getElementById('ex-st-' + i).value !== 'present';
+    ['h', 'v'].forEach(k => { const el = document.getElementById(`ex-${k}-${i}`); el.disabled = off; if (off) el.value = ''; });
+    examSum(i);
+  };
+  window.examSave = async function () {
+    const out = [], bad = [];
+    EX.sheet.rows.forEach((x, i) => {
+      if (x.approved) return;
+      const p = examRead(i);
+      if ([p.hifz, p.review].some(v => v !== null && !(v >= 0 && v <= 30))) { bad.push(x.s.name); return; }
+      if (!x.res && p.status === 'present' && p.hifz === null && p.review === null) return;
+      if (x.res && x.res.status === p.status && String(x.res.hifz ?? '') === String(p.hifz ?? '') && String(x.res.review ?? '') === String(p.review ?? '')) return;
+      out.push({ term_id: EX.term.id, student_id: x.s.id, ...p });
+    });
+    if (bad.length) { alert('الدرجة من 0 إلى 30. صحّح: ' + bad.join('، ')); return; }
+    if (!out.length) { alert('لا توجد درجات جديدة'); return; }
+    const btn = document.getElementById('ex-save'); btn.disabled = true;
+    const { error } = await sb.from('exam_results').upsert(out, { onConflict: 'term_id,student_id' });
+    btn.disabled = false;
+    if (error) { alert('تعذر الحفظ: ' + error.message); return; }
+    exDirty = false; alert(`✅ حُفظت درجات ${out.length} طالباً`);
+    examSheetOpen(EX.sheet.c.circle_id);
+  };
+  window.examApprove = async function (yes) {
+    if (exDirty) { alert('احفظ الدرجات أولاً'); return; }
+    if (!confirm(yes ? 'اعتماد درجات الحلقة؟ تُقفل النتائج ويراها محفظ الحلقة.' : 'إلغاء الاعتماد لإتاحة التعديل؟')) return;
+    const { data, error } = await sb.rpc('exam_approve', { p_term: EX.term.id, p_circle: EX.sheet.c.circle_id, p_approve: yes });
+    if (error) { alert('تعذر: ' + error.message); return; }
+    const missing = EX.sheet.rows.filter(x => !x.res).length;
+    alert(yes ? `✅ اعتُمدت ${data.approved} نتيجة` + (data.incomplete.length ? `\nلم تُعتمد لنقصها:\n• ${data.incomplete.join('\n• ')}` : '') + (missing ? `\nطلاب بلا درجة: ${missing}` : '') : 'أُلغي الاعتماد');
+    examSheetOpen(EX.sheet.c.circle_id);
+  };
+  function printRows(title, heads, rows) {
+    const wrap = document.createElement('div'); wrap.style.display = 'none';
+    wrap.innerHTML = `<table id="ex-print-table"><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${E(String(c ?? ''))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    document.body.appendChild(wrap);
+    printTable(title, 'ex-print-table'); wrap.remove();
+  }
+  window.examPrint = function () {
+    const { c, rows, showAuto } = EX.sheet;
+    printRows(`كشف اختبار ${EX.term.name} — ${c.name}`, ['الطالب', 'مقرر الحفظ', 'مقرر المراجعة', 'حفظ /30', 'مراجعة /30'].concat(showAuto ? ['حضور /20', 'سلوك /20', 'المجموع', 'النتيجة'] : []),
+      rows.map((x, i) => {
+        const p = examRead(i), v = x.approved ? { total: x.res.total, t: x.res.passed ? 'ناجح' : x.res.status === 'present' ? 'لم ينجح' : x.res.status === 'absent' ? 'غائب' : 'معذور' } : verdict(EX.term, p.status, p.hifz, p.review, x.att, x.beh);
+        return [x.s.name, x.hifz, x.rev, p.hifz, p.review].concat(showAuto ? [x.att, x.beh, v?.total, v?.t] : []);
+      }));
+  };
+
+  // ---------- الناجحون (المدير) ----------
+  window.examResultsOpen = async function () {
+    let res, studs;
+    try {
+      res = await fetchAllRows(() => sb.from('exam_results').select('*').eq('term_id', EX.term.id).order('id'));
+      res = res.filter(r => r.approved_at);
+      studs = res.length ? await byStudents(res.map(r => r.student_id), c => sb.from('students').select('id,full_name').in('id', c).order('id')) : [];
+    } catch (e) { alert('تعذر جلب النتائج'); return; }
+    const N = {}; studs.forEach(s => N[s.id] = s.full_name);
+    const C = {}; EX.list.forEach(c => C[c.circle_id] = c.name);
+    const pass = res.filter(r => r.passed).sort((a, b) => b.total - a.total || (+b.hifz + +b.review) - (+a.hifz + +a.review));
+    EX.pass = pass.map((r, i) => [i + 1, N[r.student_id], C[r.circle_id], r.hifz, r.review, r.attendance, r.behavior, r.total]);
+    const failed = res.filter(r => r.passed === false).length, excused = res.filter(r => r.passed === null).length;
+    overlay('m-exam-results', '🏆 الناجحون — ' + E(EX.term.name), `<div style="font-size:13px;margin-bottom:8px">المعتمد ${res.length}: ناجح <b>${pass.length}</b> · لم ينجح أو غائب ${failed} · معذور ${excused}</div>`
+      + (pass.length ? EX.pass.map(r => `<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--gray2);font-size:13px"><div><b>${r[0]}. ${E(r[1])}</b><div style="font-size:12px;color:var(--mid)">${E(r[2] || '')} · حفظ ${num(+r[3])} · مراجعة ${num(+r[4])}</div></div><b>${num(+r[7])}</b></div>`).join('')
+        + '<button class="btn btn-o" style="margin-top:12px" onclick="examPrintPass()">🖨️ طباعة كشف الناجحين</button>' : '<div style="font-size:13px;color:var(--mid)">لا توجد نتائج ناجحة معتمدة بعد.</div>'));
+  };
+  window.examPrintPass = () => printRows(`كشف الناجحين — ${EX.term.name}`, ['م', 'الطالب', 'الحلقة', 'حفظ /30', 'مراجعة /30', 'حضور /20', 'سلوك /20', 'المجموع'], EX.pass);
+
   const _loadPage = window.loadPage;
-  window.loadPage = function (id) { _loadPage(id); showCard(id); };
+  window.loadPage = function (id) { _loadPage(id); showCard(id); showExamCard(id); };
   const _setEvPeriod = window.setEvPeriod;
   window.setEvPeriod = function (...a) { const r = _setEvPeriod.apply(this, a); evalHint(); return r; };
   document.addEventListener('change', e => { if (e.target?.id === 'ev-teacher') evalHint(); });
-  window.TurathPlan = { range, doneFraction, memorized, reviewTarget, reviewFraction, describe, suggestMemorized, studyDays, evaluate };
+  window.TurathPlan = { reached, autoScores, verdict, range, doneFraction, memorized, reviewTarget, reviewFraction, describe, suggestMemorized, studyDays, evaluate };
 })();
 </script>
 </body>
