@@ -853,7 +853,7 @@ document.getElementById('logoutbtn').addEventListener('click', async () => {
 
 function showAlert(id, msg, type) {
   const el = document.getElementById(id);
-  el.innerHTML = `<div class="alert ${type==='err'?'aerr':'aok'}">${msg}</div>`;
+  el.innerHTML = `<div class="alert ${type==='err'?'aerr':'aok'}">${esc(msg)}</div>`;
   setTimeout(() => el.innerHTML = '', 5000);
 }
 
@@ -1084,7 +1084,7 @@ function renderMobileCards(containerId, data, fields, actions) {
   if (!data?.length) { el.innerHTML = '<div class="empty"><div class="ei">📭</div><p>لا توجد بيانات</p></div>'; return; }
   el.innerHTML = '<div class="mobile-card-list">' + data.map(row => `
     <div class="mobile-card">
-      <div class="mobile-card-name">${row._name||'—'}</div>
+      <div class="mobile-card-name">${esc(row._name)||'—'}</div>
       ${fields.map(f=>`<div class="mobile-card-row"><span>${f.label}</span><span>${f.val(row)||'—'}</span></div>`).join('')}
       <div class="mobile-card-actions">${actions(row)}</div>
     </div>`).join('') + '</div>';
@@ -1200,7 +1200,7 @@ async function checkSupervisorEvalReminder() {
   const grad = urgent ? 'linear-gradient(135deg,#7f1d1d,#dc2626)' : open ? 'linear-gradient(135deg,#744210,#c05621)' : 'linear-gradient(135deg,#14415f,#2b6cb0)';
   const dark = urgent ? '#7f1d1d' : open ? '#744210' : '#14415f';
   const title = !open ? 'تذكير: تقييم المحفظين يبدأ يوم 28' : urgent ? 'تنبيه عاجل: لم تُكمل تقييم المحفظين!' : 'حان موعد تقييم المحفظين';
-  const names = pendingNames.slice(0, 3).join('، ') + (pendingNames.length > 3 ? ' و' + (pendingNames.length - 3) + ' آخرين' : '');
+  const names = pendingNames.slice(0, 3).map(esc).join('، ') + (pendingNames.length > 3 ? ' و' + (pendingNames.length - 3) + ' آخرين' : '');
   const sub = !open
     ? `يُفتح التقييم يوم 28 ويُغلق نهاية ${monthName} — عدد محفظيك: ${total}`
     : `لم تقيّم ${pendingNames.length} من ${total} محفظ لشهر ${monthName}: ${names}`;
@@ -1373,7 +1373,7 @@ function loadPage(id) {
     dashboard: loadDash, circles: loadCircles, teachers: loadTeachers,
     supervisors: loadSupervisors, students: loadStudents, attendance: initAtt,
     memorization: () => { loadMemo(); populateMemoStudents(); populateMemoCircleFilter(); },
-    behavior: () => { loadBehavior(); populateStudentsForRole('beh-student'); populateSel('beh-circle', CP.role==='teacher'?null:'circles').then(()=>{ if(CP.role==='teacher') sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).then(({data})=>{ const s=document.getElementById('beh-circle'); if(s&&data) { s.innerHTML='<option value="">اختر الحلقة</option>'+data.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); if(data.length===1){s.value=data[0].id;loadBehStudents();} } }); }); },
+    behavior: () => { loadBehavior(); populateStudentsForRole('beh-student'); populateSel('beh-circle', CP.role==='teacher'?null:'circles').then(()=>{ if(CP.role==='teacher') sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).then(({data})=>{ const s=document.getElementById('beh-circle'); if(s&&data) { s.innerHTML='<option value="">اختر الحلقة</option>'+data.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''); if(data.length===1){s.value=data[0].id;loadBehStudents();} } }); }); },
     evaluations: loadEvals, top3: loadTop3, ideal: loadIdeal, parent: loadParent,
     'teacher-home': loadTeacherHome, 'sup-home': loadActivity, 'sup-compare': loadSupCompare,
     'weekly-report': initWeeklyReport, 'monthly-report': initMonthlyReport, 'reports-view': initReportsView,
@@ -2157,7 +2157,7 @@ async function populateModals(id) {
       const { data } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).order('name');
       const sel = document.getElementById('s-circle');
       if (sel) {
-        sel.innerHTML = '<option value="">اختر الحلقة</option>' + (data?.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')||'');
+        sel.innerHTML = '<option value="">اختر الحلقة</option>' + (data?.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'');
         // إن كان للمحفظ حلقة واحدة فقط نختارها تلقائياً
         if (data && data.length === 1) sel.value = data[0].id;
       }
@@ -2175,7 +2175,7 @@ async function populateModals(id) {
       const unique = []; const seen = new Set();
       teachers?.forEach(t => { if (t.teacher_id && !seen.has(t.teacher_id)) { seen.add(t.teacher_id); unique.push(t); } });
       const sel = document.getElementById('ev-teacher');
-      sel.innerHTML = '<option value="">اختر المحفظ</option>' + unique.map(t => `<option value="${t.teacher_id}">${t.teacher_name||t.teacher_id}</option>`).join('');
+      sel.innerHTML = '<option value="">اختر المحفظ</option>' + unique.map(t => `<option value="${t.teacher_id}">${esc(t.teacher_name)||t.teacher_id}</option>`).join('');
     } else {
       await populateSel('ev-teacher','teachers');
     }
@@ -2192,24 +2192,24 @@ async function populateSel(selId, type) {
       return data;
     }, 120000);
     const isFilter = selId.includes('filter') || selId === 'att-circle' || selId === 'top3-circle';
-    sel.innerHTML = (isFilter ? '<option value="">الكل</option>' : '<option value="">اختر الحلقة</option>') + (data?.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')||'');
+    sel.innerHTML = (isFilter ? '<option value="">الكل</option>' : '<option value="">اختر الحلقة</option>') + (data?.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'');
   } else if (type === 'teachers') {
     const data = await cachedFetch('teachers_list', async () => {
       const { data } = await sb.from('profiles').select('id,full_name,activity_excluded').eq('role','teacher').order('full_name');
       return data;
     }, 120000);
     const tList = selId === 'ev-teacher' ? (data||[]).filter(t=>!t.activity_excluded) : (data||[]); // الحسابات المستبعدة (التجريبية) لا تدخل في التقييم
-    sel.innerHTML = '<option value="">اختر المحفظ</option>' + tList.map(t=>`<option value="${t.id}">${t.full_name}</option>`).join('');
+    sel.innerHTML = '<option value="">اختر المحفظ</option>' + tList.map(t=>`<option value="${t.id}">${esc(t.full_name)}</option>`).join('');
   } else if (type === 'students-full') {
     const { data } = await sb.from('students').select('id,full_name,circles(name,teacher_name)').order('full_name');
-    sel.innerHTML = '<option value="">اختر الطالب</option>' + (data?.map(s=>`<option value="${s.id}">${s.full_name} — ${s.circles?.name||'—'}</option>`).join('')||'');
+    sel.innerHTML = '<option value="">اختر الطالب</option>' + (data?.map(s=>`<option value="${s.id}">${esc(s.full_name)} — ${esc(s.circles?.name)||'—'}</option>`).join('')||'');
   }
 }
 
 async function populateMultiSel(selId) {
   const { data } = await sb.from('circles').select('id,name').order('name');
   const sel = document.getElementById(selId);
-  if (sel && data) sel.innerHTML = data.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  if (sel && data) sel.innerHTML = data.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
 }
 
 // ===================== معالج الأخطاء العالمي =====================
@@ -2219,7 +2219,7 @@ function showGlobalError(msg) {
   const banner = document.createElement('div');
   banner.id = 'global-err-banner';
   banner.style.cssText = 'position:fixed;top:70px;right:16px;left:16px;max-width:500px;margin:0 auto;background:#fbe4e4;border:1.5px solid #a3262b;color:#a3262b;border-radius:12px;padding:12px 16px;font-size:13px;z-index:600;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(163,38,43,0.15)';
-  banner.innerHTML = `<span>⚠️ ${msg}</span><button onclick="document.getElementById('global-err-banner')?.remove()" style="background:none;border:none;cursor:pointer;font-size:16px;color:#a3262b">✕</button>`;
+  banner.innerHTML = `<span>⚠️ ${esc(msg)}</span><button onclick="document.getElementById('global-err-banner')?.remove()" style="background:none;border:none;cursor:pointer;font-size:16px;color:#a3262b">✕</button>`;
   document.body.appendChild(banner);
   setTimeout(() => banner.remove(), 6000);
 }
@@ -2240,7 +2240,7 @@ async function loadDash() {
   document.getElementById('st4').textContent = a.count||0;
   const b = document.getElementById('dash-memo');
   const m = mRes.data;
-  b.innerHTML = m?.length ? m.map(r=>`<tr><td>${r.students?.full_name||'—'}</td><td>${r.surah_from}</td><td>${r.surah_to}</td><td>${mb(r.mastery)}</td><td>${r.date}</td></tr>`).join('') : emptyRow(5,'لا توجد سجلات');
+  b.innerHTML = m?.length ? m.map(r=>`<tr><td>${esc(r.students?.full_name)||'—'}</td><td>${esc(r.surah_from)}</td><td>${esc(r.surah_to)}</td><td>${mb(r.mastery)}</td><td>${r.date}</td></tr>`).join('') : emptyRow(5,'لا توجد سجلات');
   } catch(e) { showGlobalError('تعذر تحميل لوحة التحكم — تحقق من الاتصال بالإنترنت'); }
   loadDashExtra();
 }
@@ -2317,7 +2317,7 @@ async function loadDashExtra() {
     box.innerHTML = '<div class="empty"><p>تعذر تحميل ملخص الانتباه: ' + escapeHtml(e.message || '') + '</p></div>';
   }
 }
-function emptyRow(cols,msg){ return `<tr><td colspan="${cols}"><div class="empty"><div class="ei">📭</div><p>${msg}</p></div></td></tr>`; }
+function emptyRow(cols,msg){ return `<tr><td colspan="${cols}"><div class="empty"><div class="ei">📭</div><p>${esc(msg)}</p></div></td></tr>`; }
 
 // ===================== CIRCLES =====================
 async function loadCircles() {
@@ -2331,10 +2331,10 @@ async function loadCircles() {
   const b = document.getElementById('circles-body');
   b.innerHTML = data?.length ? data.map((c,i)=>`<tr>
     <td style="color:var(--mid);font-weight:700">${i+1}</td>
-    <td><strong>${c.name}</strong>${c.is_official === false ? ' <span class="badge badge-yellow" style="font-size:10px">غير رسمية</span>' : ''}</td>
-    <td>${c.teacher_name || '—'}${c.co_teacher_id && coNames[c.co_teacher_id] ? '<br><small style="color:#14568f">+ مشارك: ' + escapeHtml(coNames[c.co_teacher_id]) + '</small>' : ''}</td>
-    <td>${c.schedule||'—'}</td>
-    <td>${c.location||'—'}</td>
+    <td><strong>${esc(c.name)}</strong>${c.is_official === false ? ' <span class="badge badge-yellow" style="font-size:10px">غير رسمية</span>' : ''}</td>
+    <td>${esc(c.teacher_name) || '—'}${c.co_teacher_id && coNames[c.co_teacher_id] ? '<br><small style="color:#14568f">+ مشارك: ' + escapeHtml(coNames[c.co_teacher_id]) + '</small>' : ''}</td>
+    <td>${esc(c.schedule)||'—'}</td>
+    <td>${esc(c.location)||'—'}</td>
     <td><span class="badge be">${cnt[c.id]||0} طالب</span></td>
     <td>
       <button class="btn btn-o btn-sm" onclick="editCircle('${c.id}','${escJs(c.name)}','${c.teacher_id||''}','${escJs(c.schedule||'')}','${escJs(c.location||'')}','${c.co_teacher_id||''}','${c.is_official === false ? '0' : '1'}')">✏️</button>
@@ -2405,14 +2405,14 @@ async function loadTeachers() {
   (profileTeachers||[]).forEach(t=>{
     const sc = avgs[t.id]||[], avg = sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):null;
     const photo = `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
-    rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td>${photo}</td><td><strong>${t.full_name}</strong></td><td>${t.civil_id||'—'}</td><td>${t.phone||'—'}</td><td><span class="badge be">حساب نشط</span></td>
+    rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td>${photo}</td><td><strong>${esc(t.full_name)}</strong></td><td>${esc(t.civil_id)||'—'}</td><td>${esc(t.phone)||'—'}</td><td><span class="badge be">حساب نشط</span></td>
       <td>${avg!==null?`<div style="display:flex;align-items:center;gap:6px"><strong style="min-width:45px;font-size:12px">${avg}/60</strong><div style="flex:1;background:#eee;border-radius:4px;height:6px;max-width:80px"><div style="background:#1d6b3a;border-radius:4px;height:6px;width:${Math.round(avg/60*100)}%"></div></div></div>`:'لم يُقيَّم'}</td>
       <td><button class="btn btn-gold btn-sm" onclick="openEvalFor('${t.id}')">تقييم</button> <button class="btn btn-o btn-sm" onclick="editProfile('${t.id}','${escJs(t.full_name)}','${escJs(t.phone||'')}','teacher')">✏️</button> <button class="btn btn-r btn-sm" onclick="delTeacher('${t.id}')">حذف</button></td></tr>`;
   });
 
   // Second: teachers from circles who don't have profiles yet
   circleNames.filter(n=>!profileIds.has(n)).forEach(name=>{
-    rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td><div class="avatar-placeholder">${svgAvatar(24)}</div></td><td><strong>${name}</strong></td><td>—</td><td>—</td><td><span class="badge br">بدون حساب</span></td><td>لم يُقيَّم</td>
+    rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td><div class="avatar-placeholder">${svgAvatar(24)}</div></td><td><strong>${esc(name)}</strong></td><td>—</td><td>—</td><td><span class="badge br">بدون حساب</span></td><td>لم يُقيَّم</td>
       <td><small style="color:var(--mid)">أضف حساباً له</small></td></tr>`;
   });
 
@@ -2432,9 +2432,9 @@ async function loadTeachers() {
       cardsEl.style.display = 'block';
       cardsEl.innerHTML = '<div class="mobile-card-list">' + mobileData.map(r => `
         <div class="mobile-card">
-          <div class="mobile-card-name">${r.full_name}</div>
-          <div class="mobile-card-row"><span>الرقم المدني</span><span>${r.civil_id||'—'}</span></div>
-          <div class="mobile-card-row"><span>الهاتف</span><span>${r.phone||'—'}</span></div>
+          <div class="mobile-card-name">${esc(r.full_name)}</div>
+          <div class="mobile-card-row"><span>الرقم المدني</span><span>${esc(r.civil_id)||'—'}</span></div>
+          <div class="mobile-card-row"><span>الهاتف</span><span>${esc(r.phone)||'—'}</span></div>
           <div class="mobile-card-row"><span>متوسط التقييم</span><span>${r._avg!==null?r._avg+'/60':'لم يُقيَّم'}</span></div>
           <div class="mobile-card-actions">
             <button class="btn btn-gold btn-sm" onclick="openEvalFor('${r.id}')">تقييم</button>
@@ -2443,7 +2443,7 @@ async function loadTeachers() {
           </div>
         </div>`).join('') + circleNames.filter(n=>!profileIds.has(n)).map(name => `
         <div class="mobile-card">
-          <div class="mobile-card-name">${name}</div>
+          <div class="mobile-card-name">${esc(name)}</div>
           <div class="mobile-card-row"><span>الحساب</span><span style="color:var(--mid)">لا يوجد حساب — أضف حساباً له</span></div>
         </div>`).join('') + '</div>';
     }
@@ -2492,7 +2492,7 @@ async function loadSupervisors() {
   const { data: links } = await sb.from('supervisor_circles').select('supervisor_id,circles(name)');
   const circlesBySup = {}; links?.forEach(l=>{ if(!circlesBySup[l.supervisor_id]) circlesBySup[l.supervisor_id]=[]; circlesBySup[l.supervisor_id].push(l.circles?.name); });
   const b = document.getElementById('supervisors-body');
-  b.innerHTML = data?.length ? data.map((s,i)=>`<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${s.full_name}</strong></td><td>${s.civil_id||'—'}</td><td>${s.phone||'—'}</td><td>${(circlesBySup[s.id]||[]).length ? (circlesBySup[s.id]||[]).join('<br>') : '—'}</td><td><button class="btn btn-o btn-sm" onclick="editProfile('${s.id}','${escJs(s.full_name)}','${escJs(s.phone||'')}','supervisor')">✏️</button> <button class="btn btn-g btn-sm" onclick="editSupCircles('${s.id}','${escJs(s.full_name)}')">🔗 حلقاته</button> <button class="btn btn-r btn-sm" onclick="delSupervisor('${s.id}')">حذف</button></td></tr>`).join('') : emptyRow(6,'لا يوجد مشرفون بعد');
+  b.innerHTML = data?.length ? data.map((s,i)=>`<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${esc(s.full_name)}</strong></td><td>${esc(s.civil_id)||'—'}</td><td>${esc(s.phone)||'—'}</td><td>${(circlesBySup[s.id]||[]).length ? (circlesBySup[s.id]||[]).map(esc).join('<br>') : '—'}</td><td><button class="btn btn-o btn-sm" onclick="editProfile('${s.id}','${escJs(s.full_name)}','${escJs(s.phone||'')}','supervisor')">✏️</button> <button class="btn btn-g btn-sm" onclick="editSupCircles('${s.id}','${escJs(s.full_name)}')">🔗 حلقاته</button> <button class="btn btn-r btn-sm" onclick="delSupervisor('${s.id}')">حذف</button></td></tr>`).join('') : emptyRow(6,'لا يوجد مشرفون بعد');
 }
 async function saveSupervisor() {
   const name=v('sv-name'), civilId=v('sv-civilid'), pass=v('sv-pass'), phone=v('sv-phone');
@@ -2518,7 +2518,7 @@ async function editSupCircles(supId, supName) {
   container.innerHTML = allCircles?.map(c => `
     <label style="display:flex;align-items:center;gap:8px;padding:6px;cursor:pointer;border-radius:6px;margin-bottom:4px;background:${myCircleIds.includes(c.id)?'#e8f5e9':'#f9f9f9'}">
       <input type="checkbox" value="${c.id}" ${myCircleIds.includes(c.id)?'checked':''} onchange="this.closest('label').style.background=this.checked?'#e8f5e9':'#f9f9f9'">
-      <span>${c.name}</span>
+      <span>${esc(c.name)}</span>
     </label>`).join('') || '';
   document.getElementById('sup-circles-title').textContent = 'حلقات: ' + supName;
   const saveBtn = document.getElementById('sup-circles-save-btn');
@@ -2576,7 +2576,7 @@ async function populateStudentsForRole(selId, circleFilterSelId) {
     students = data || [];
   }
   sel.innerHTML = '<option value="">اختر الطالب</option>' + 
-    students.map(s => `<option value="${s.id}">${s.full_name} — ${s.circles?.name||'—'}</option>`).join('');
+    students.map(s => `<option value="${s.id}">${esc(s.full_name)} — ${esc(s.circles?.name)||'—'}</option>`).join('');
 }
 
 // نجلب معرّفات الطلاب الذين لديهم سجل اليوم بالفعل، لاستبعادهم من قائمة "حفظ/مراجعة فردية"
@@ -2604,11 +2604,11 @@ async function populateMemoCircleFilter() {
   if (!sel) return;
   if (CP.role === 'teacher') {
     const { data } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id);
-    sel.innerHTML = '<option value="">جميع الحلقات</option>' + (data||[]).map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    sel.innerHTML = '<option value="">جميع الحلقات</option>' + (data||[]).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
     if (data?.length === 1) sel.value = data[0].id;
   } else {
     const { data } = await sb.from('circles').select('id,name').order('name');
-    sel.innerHTML = '<option value="">جميع الحلقات</option>' + (data||[]).map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    sel.innerHTML = '<option value="">جميع الحلقات</option>' + (data||[]).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   }
 }
 
@@ -2739,7 +2739,7 @@ async function onMemoStudentChange() {
   }
 
   infoBox.innerHTML = `<div style="background:#e3f3e8;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#1d6b3a">
-    📌 آخر ${type==='muraja'?'مراجعة':'حفظ'} مسجّل لهذا الطالب: <strong>سورة ${last.surah_to} — آية ${last.ayah_to}</strong> بتاريخ ${last.date}.
+    📌 آخر ${type==='muraja'?'مراجعة':'حفظ'} مسجّل لهذا الطالب: <strong>سورة ${esc(last.surah_to)} — آية ${last.ayah_to}</strong> بتاريخ ${last.date}.
     تم تعبئة نقطة البداية تلقائياً ليكمل من حيث توقّف — يمكنك تعديلها إن لزم.
   </div>`;
 
@@ -2853,13 +2853,13 @@ async function loadStudents() {
       cardsEl.style.display = 'block';
       cardsEl.innerHTML = '<div class="mobile-card-list">' + (data||[]).map(s => `
         <div class="mobile-card">
-          <div class="mobile-card-name">${s.full_name}</div>
-          <div class="mobile-card-row"><span>الحلقة</span><span>${s.circles?.name||'—'}</span></div>
-          <div class="mobile-card-row"><span>المحفظ</span><span>${s.circles?.teacher_name||'—'}</span></div>
+          <div class="mobile-card-name">${esc(s.full_name)}</div>
+          <div class="mobile-card-row"><span>الحلقة</span><span>${esc(s.circles?.name)||'—'}</span></div>
+          <div class="mobile-card-row"><span>المحفظ</span><span>${esc(s.circles?.teacher_name)||'—'}</span></div>
           <div class="mobile-card-row"><span>النقاط</span><span>⭐ ${s.total_points||0}</span></div>
           <div class="mobile-card-actions">
             <button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${escJs(s.full_name)}',${s.total_points||0})">🏅 بطاقة الإنجاز</button>
-            <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button>
+            <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${escJs(s.full_name)}')">+نقاط</button>
             <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button>
             <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button>
           </div>
@@ -2876,8 +2876,8 @@ async function loadStudents() {
     // الجدول يُملأ دائماً (مخفياً على الجوال) ليعمل زر الطباعة والبحث على كل الأجهزة
     b.innerHTML = data?.length ? data.map((s,i)=>{
       const parentBadge = s.parent_id ? `<span title="مرتبط بولي أمر" style="color:#1d6b3a;font-size:16px">👨‍👦</span>` : `<span title="لا يوجد حساب ولي أمر" style="color:var(--gray2);font-size:16px">👤</span>`;
-      return `<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${s.full_name}</strong></td><td>${s.circles?.name||'—'}</td><td>${s.circles?.teacher_name||'—'}</td><td>${s.civil_id||'—'}</td><td><span class="pts">⭐ ${s.total_points||0}</span></td>
-        <td style="white-space:nowrap"><button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${escJs(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
+      return `<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${esc(s.full_name)}</strong></td><td>${esc(s.circles?.name)||'—'}</td><td>${esc(s.circles?.teacher_name)||'—'}</td><td>${esc(s.civil_id)||'—'}</td><td><span class="pts">⭐ ${s.total_points||0}</span></td>
+        <td style="white-space:nowrap"><button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${escJs(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${escJs(s.full_name)}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
     }).join('') : emptyRow(7,'لا يوجد طلاب بعد');
   }
 }
@@ -2984,7 +2984,7 @@ async function editStudent(id) {
     const { data } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).order('name');
     const sel = document.getElementById('s-circle');
     if (sel) {
-      sel.innerHTML = '<option value="">اختر الحلقة</option>' + (data?.map(c=>`<option value="${c.id}">${c.name}</option>`).join('')||'');
+      sel.innerHTML = '<option value="">اختر الحلقة</option>' + (data?.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'');
       sel.value = s.circle_id || '';
       // تحذير احترازي: إن لم تُطابق قيمة الحلقة أي خيار متاح للمحفظ (حالة نادرة وغير متوقعة)
       if (s.circle_id && sel.value !== s.circle_id) {
@@ -3182,7 +3182,7 @@ async function initAtt() {
   if (CP.role === 'teacher') {
     const { data: circles } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id);
     if (circles?.length) {
-      sel.innerHTML = '<option value="">اختر الحلقة</option>' + circles.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      sel.innerHTML = '<option value="">اختر الحلقة</option>' + circles.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
       if (circles.length === 1) { sel.value = circles[0].id; loadAttStudents(); }
     }
   } else if (CP.role === 'supervisor') {
@@ -3190,7 +3190,7 @@ async function initAtt() {
     if (links?.length) {
       const ids = links.map(l => l.circle_id);
       const { data: circles } = await sb.from('circles').select('id,name').in('id', ids);
-      sel.innerHTML = '<option value="">اختر الحلقة</option>' + (circles||[]).map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      sel.innerHTML = '<option value="">اختر الحلقة</option>' + (circles||[]).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
     }
   } else {
     await populateSel('att-circle','circles');
@@ -3266,7 +3266,7 @@ async function loadAttStudents() {
 
   list.innerHTML = tip + data.map(s => `
     <div class="arow" id="arow-${s.id}" style="padding:10px 14px;border-bottom:1px solid var(--gray);display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <span style="font-weight:600;font-size:14px;flex:1">${s.full_name}</span>
+      <span style="font-weight:600;font-size:14px;flex:1">${esc(s.full_name)}</span>
       <div style="display:flex;gap:6px">
         <button class="att-quick-btn att-p sel" id="abtn-p-${s.id}" onclick="setAttQuick('${s.id}','p')" 
           style="padding:8px 14px;border-radius:10px;border:none;cursor:pointer;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;background:#1d6b3a;color:white">✓</button>
@@ -3274,7 +3274,7 @@ async function loadAttStudents() {
           style="padding:8px 14px;border-radius:10px;border:none;cursor:pointer;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;background:var(--gray);color:var(--mid)">✗</button>
         <button class="att-quick-btn att-e" id="abtn-e-${s.id}" onclick="setAttQuick('${s.id}','e')"
           style="padding:8px 14px;border-radius:10px;border:none;cursor:pointer;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;background:var(--gray);color:var(--mid)">~</button>
-        <button class="att-quick-btn att-v" id="abtn-v-${s.id}" onclick="openLeaveModal('${s.id}','${s.full_name}')"
+        <button class="att-quick-btn att-v" id="abtn-v-${s.id}" onclick="openLeaveModal('${s.id}','${escJs(s.full_name)}')"
           style="padding:8px 14px;border-radius:10px;border:none;cursor:pointer;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;background:var(--gray);color:var(--mid)">✈</button>
       </div>
     </div>`).join('');
@@ -3342,7 +3342,7 @@ function updateAttStats(total) {
     <span class="badge bex">~ بعذر: ${excused}</span>
     <span class="badge bg">المجموع: ${total}</span>`;
 }
-function emptyDiv(icon,msg){ return `<div class="empty"><div class="ei">${icon}</div><p>${msg}</p></div>`; }
+function emptyDiv(icon,msg){ return `<div class="empty"><div class="ei">${icon}</div><p>${esc(msg)}</p></div>`; }
 
 // ===================== PRINT / EXPORT =====================
 function printAttHistory() {
@@ -3406,18 +3406,18 @@ async function printMemoHistory() {
     const bg = i%2===0 ? '#fff' : '#f5f2ea';
 
     const hCell = h
-      ? `${h.surah_from} (${h.ayah_from}) — ${h.surah_to} (${h.ayah_to})<br><small style="color:#999">${h.verses_count||0} آية | ${h.date}</small>`
+      ? `${esc(h.surah_from)} (${h.ayah_from}) — ${esc(h.surah_to)} (${h.ayah_to})<br><small style="color:#999">${h.verses_count||0} آية | ${h.date}</small>`
       : '—';
     const hGrade = h ? (mAr[h.mastery] || '—') : '—';
 
     const mCell = m
-      ? `${m.surah_from} (${m.ayah_from}) — ${m.surah_to} (${m.ayah_to})<br><small style="color:#888;font-size:8px">${m.date}</small>`
+      ? `${esc(m.surah_from)} (${m.ayah_from}) — ${esc(m.surah_to)} (${m.ayah_to})<br><small style="color:#888;font-size:8px">${m.date}</small>`
       : '—';
     const mGrade = m ? (mAr[m.mastery] || '—') : '—';
 
     return `<tr style="background:${bg}">
       <td style="border:1px solid #ccc;padding:3px 2px;text-align:center;font-size:9px">${i+1}</td>
-      <td style="border:1px solid #ccc;padding:3px 4px;font-size:9px;font-weight:700">${s.name}</td>
+      <td style="border:1px solid #ccc;padding:3px 4px;font-size:9px;font-weight:700">${esc(s.name)}</td>
       <td style="border:1px solid #ccc;padding:3px 4px;font-size:9px">${hCell}</td>
       <td style="border:1px solid #ccc;padding:3px 2px;text-align:center;font-size:9px;font-weight:700">${hGrade}</td>
       <td style="border:1px solid #ccc;padding:3px 4px;font-size:9px">${mCell}</td>
@@ -3616,8 +3616,8 @@ async function loadAttHist() {
   const { data } = await q;
   const b = document.getElementById('att-hist');
   b.innerHTML = data?.length ? data.map(a=>`<tr>
-    <td><strong>${a.students?.full_name||'—'}</strong></td>
-    <td>${a.circles?.name||'—'}</td>
+    <td><strong>${esc(a.students?.full_name)||'—'}</strong></td>
+    <td>${esc(a.circles?.name)||'—'}</td>
     <td>${a.date}</td>
     <td>${ab(a.status)}</td>
     <td>
@@ -3651,7 +3651,7 @@ async function openBulkReview() {
   }
   const { data: students } = await q;
   if (!students?.length) { div.innerHTML = '<div style="color:#999">لا يوجد طلاب</div>'; return; }
-  div.innerHTML = students.map(s => `<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #f0f0f0;cursor:pointer"><input type="checkbox" value="${s.id}" checked style="width:18px;height:18px;accent-color:#14568f"><span style="font-size:14px">${s.full_name}</span></label>`).join('');
+  div.innerHTML = students.map(s => `<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #f0f0f0;cursor:pointer"><input type="checkbox" value="${s.id}" checked style="width:18px;height:18px;accent-color:#14568f"><span style="font-size:14px">${esc(s.full_name)}</span></label>`).join('');
 }
 
 function toggleAllBulkReview() {
@@ -3698,7 +3698,7 @@ async function openBulkHifz() {
   }
   const { data: students } = await q;
   if (!students?.length) { div.innerHTML = '<div style="color:#999">لا يوجد طلاب</div>'; return; }
-  div.innerHTML = students.map(s => `<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #f0f0f0;cursor:pointer"><input type="checkbox" value="${s.id}" checked style="width:18px;height:18px;accent-color:var(--gm)"><span style="font-size:14px">${s.full_name}</span></label>`).join('');
+  div.innerHTML = students.map(s => `<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #f0f0f0;cursor:pointer"><input type="checkbox" value="${s.id}" checked style="width:18px;height:18px;accent-color:var(--gm)"><span style="font-size:14px">${esc(s.full_name)}</span></label>`).join('');
 }
 function calcBulkVerses() {
   const sf=document.getElementById('bulk-sf')?.value, af=document.getElementById('bulk-af')?.value;
@@ -3844,7 +3844,7 @@ function quickRender() {
     if (!last && kind === 'hifz') nx = dir === 'desc' ? { surah: 'الناس', ayah: 1 } : { surah: 'الفاتحة', ayah: 1 };
     const lastTxt = last ? `آخر نقطة: ${last.surah_to} ${last.ayah_to}` : 'لا يوجد تسجيل سابق';
     return `<div class="qk-blk" style="border-color:${color}">
-      <div class="qk-lbl" style="color:${color}">${label} <small id="qk-last-${kind}-${sid}">${lastTxt}</small>
+      <div class="qk-lbl" style="color:${color}">${label} <small id="qk-last-${kind}-${sid}">${esc(lastTxt)}</small>
         <select id="qk-${kind==='hifz'?'mh':'mm'}-${sid}" class="qk-mq" title="تقدير ${kind==='hifz'?'الحفظ':'المراجعة'}"><option value="excellent">⭐ ممتاز</option><option value="very_good">👍 جيد جداً</option><option value="good" selected>✅ جيد</option><option value="weak">⚠️ ضعيف</option></select></div>
       <div class="qk-in">
         <select id="qk-${kind}-s-${sid}" onchange="quickSurahChange('${kind}','${sid}')">${opts.replace(`value="${nx?nx.surah:'__'}"`, `value="${nx?nx.surah:''}" selected`)}</select>
@@ -4173,9 +4173,9 @@ function renderMemoMobile(combined) {
     b.closest('table')?.parentNode && (b.closest('.tw').innerHTML = '<div id="memo-body"></div>');
     document.getElementById('memo-body').innerHTML = '<div class="mobile-card-list">' + combined.map(m => `
       <div class="mobile-card">
-        <div class="mobile-card-name">${m.students?.full_name||'—'} &nbsp;<span class="badge ${m._t==='حفظ'?'bp':'br'}" style="font-size:10px">${m._t}</span></div>
-        <div class="mobile-card-row"><span>من</span><span>${m.surah_from} (${m.ayah_from||1})</span></div>
-        <div class="mobile-card-row"><span>إلى</span><span>${m.surah_to} (${m.ayah_to||1})</span></div>
+        <div class="mobile-card-name">${esc(m.students?.full_name)||'—'} &nbsp;<span class="badge ${m._t==='حفظ'?'bp':'br'}" style="font-size:10px">${m._t}</span></div>
+        <div class="mobile-card-row"><span>من</span><span>${esc(m.surah_from)} (${m.ayah_from||1})</span></div>
+        <div class="mobile-card-row"><span>إلى</span><span>${esc(m.surah_to)} (${m.ayah_to||1})</span></div>
         <div class="mobile-card-row"><span>الإتقان</span><span>${{excellent:'ممتاز',very_good:'جيد جداً',good:'جيد',needs_review:'يراجع',weak:'ضعيف'}[m.mastery]||'—'}</span></div>
         <div class="mobile-card-row"><span>التاريخ</span><span>${m.date}</span></div>
         <div class="mobile-card-actions">
@@ -4184,7 +4184,7 @@ function renderMemoMobile(combined) {
         </div>
       </div>`).join('') + '</div>';
   } else {
-    b.innerHTML = combined.length ? combined.map(m=>`<tr><td><strong>${m.students?.full_name||'—'}</strong></td><td><span class="badge ${m._t==='حفظ'?'bp':'br'}">${m._t}</span></td><td>${m.surah_from} (${m.ayah_from||1})</td><td>${m.surah_to} (${m.ayah_to||1})</td><td>${m._t==='حفظ'?m.verses_count||0:'—'}</td><td>${mb(m.mastery)}</td><td>${m.date}</td><td><button class="btn btn-o btn-sm" onclick="editMemoLog('${m._tbl}','${m.id}')">✏️</button> <button class="btn btn-r btn-sm" onclick="delMemoLog('${m._tbl}','${m.id}')">حذف</button></td></tr>`).join('') : emptyRow(8,'لا توجد سجلات');
+    b.innerHTML = combined.length ? combined.map(m=>`<tr><td><strong>${esc(m.students?.full_name)||'—'}</strong></td><td><span class="badge ${m._t==='حفظ'?'bp':'br'}">${m._t}</span></td><td>${esc(m.surah_from)} (${m.ayah_from||1})</td><td>${esc(m.surah_to)} (${m.ayah_to||1})</td><td>${m._t==='حفظ'?m.verses_count||0:'—'}</td><td>${mb(m.mastery)}</td><td>${m.date}</td><td><button class="btn btn-o btn-sm" onclick="editMemoLog('${m._tbl}','${m.id}')">✏️</button> <button class="btn btn-r btn-sm" onclick="delMemoLog('${m._tbl}','${m.id}')">حذف</button></td></tr>`).join('') : emptyRow(8,'لا توجد سجلات');
   }
 }
 async function delMemoLog(tbl, id) { if(!confirm('حذف هذا السجل؟'))return; const { error } = await sb.from(tbl).delete().eq('id',id); if (error) { alert('❌ لم يُحذف السجل: ' + error.message); return; } loadMemo(); }
@@ -4278,7 +4278,7 @@ async function loadBehStudents() {
   list.innerHTML = students.map(s => `
     <div style="border-bottom:1px solid var(--gray);padding:12px 0">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px">
-        <strong style="font-size:14px">${s.full_name}</strong>
+        <strong style="font-size:14px">${esc(s.full_name)}</strong>
         <div style="display:flex;gap:6px">
           ${[1,2,3,4,5].map(n => `
             <button onclick="setBehScore('${s.id}',${n},this)" 
@@ -4374,7 +4374,7 @@ async function loadBehavior() {
   }
   const b = document.getElementById('behavior-body');
   if (!b) return;
-  b.innerHTML = rows.length ? rows.map(r=>`<tr><td><strong>${r.students?.full_name||'—'}</strong></td><td>${ss(r.score)}</td><td>${r.notes||'—'}</td><td>${r.date}</td><td><button class="btn btn-r btn-sm" onclick="delBehavior('${r.id}')">حذف</button></td></tr>`).join('') : emptyRow(5,'لا توجد سجلات سلوك');
+  b.innerHTML = rows.length ? rows.map(r=>`<tr><td><strong>${esc(r.students?.full_name)||'—'}</strong></td><td>${ss(r.score)}</td><td>${esc(r.notes)||'—'}</td><td>${r.date}</td><td><button class="btn btn-r btn-sm" onclick="delBehavior('${r.id}')">حذف</button></td></tr>`).join('') : emptyRow(5,'لا توجد سجلات سلوك');
 }
 async function delBehavior(id) { if(!confirm('حذف هذا السجل؟'))return; await sb.from('behavior_log').delete().eq('id',id); loadBehavior(); }
 
@@ -5134,7 +5134,7 @@ async function loadActivity() {
     window._actData = { periodLabel, monthName, evMonthName, bad, mid, supIncomplete };
     root.innerHTML = html;
   } catch (e) {
-    root.innerHTML = emptyDiv('⚠️', 'تعذّر تحميل البيانات: ' + escapeHtml(e.message || String(e)));
+    root.innerHTML = emptyDiv('⚠️', 'تعذّر تحميل البيانات: ' + (e.message || String(e)));
   }
 }
 function shareActivityWA() {
@@ -5294,7 +5294,7 @@ async function loadEvals() {
   const b = document.getElementById('eval-body');
   b.innerHTML = data?.length ? data.map(e=>`<tr>
     <td>
-      <strong>${e.teacher?.full_name||'—'}</strong>
+      <strong>${esc(e.teacher?.full_name)||'—'}</strong>
       ${e.notes?`<div style="font-size:11px;color:var(--mid);margin-top:4px;border-right:2px solid var(--gold);padding-right:6px">${esc(e.notes)}</div>`:''}
     </td>
     <td style="white-space:nowrap">${evMonthLabel(e.eval_date)}</td>
@@ -5437,7 +5437,7 @@ async function printEvalCard(evalId) {
     <div style="border:2px solid #0a1e12;border-radius:12px;padding:20px;margin-top:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">
         <div>
-          <div style="font-size:18px;font-weight:900;color:#0a1e12">${evals.teacher?.full_name||'—'}</div>
+          <div style="font-size:18px;font-weight:900;color:#0a1e12">${esc(evals.teacher?.full_name)||'—'}</div>
           <div style="font-size:12px;color:#555;margin-top:4px">عدد الزيارات: ${evals.visits===2?'زيارتان':'زيارة واحدة'}</div>
         </div>
         <div style="text-align:center;background:${totalColor};color:white;border-radius:12px;padding:12px 20px">
@@ -5471,7 +5471,7 @@ async function printEvalCard(evalId) {
           }).join('')}
         </tbody>
       </table>
-      ${evals.notes?`<div style="margin-top:14px;padding:12px;background:#f5f2ea;border-radius:8px;border-right:4px solid #0a1e12"><strong>ملاحظات وتوصيات المشرف:</strong><br><span style="font-size:13px">${evals.notes}</span></div>`:''}
+      ${evals.notes?`<div style="margin-top:14px;padding:12px;background:#f5f2ea;border-radius:8px;border-right:4px solid #0a1e12"><strong>ملاحظات وتوصيات المشرف:</strong><br><span style="font-size:13px">${esc(evals.notes)}</span></div>`:''}
     </div>`;
   openPrintWindow();
 }
@@ -5523,7 +5523,7 @@ async function printAllEvalCards() {
           const medal = i<3 ? svgMedal(i,24) : '';
           return `<tr style="background:${i%2===0?'#f5f5f5':'white'}">
             <td style="padding:6px 2px;font-size:12px;font-weight:900;text-align:center">${medal} ${i+1}</td>
-            <td style="padding:6px 2px;font-size:11px;font-weight:700">${e.teacher?.full_name||'—'}</td>
+            <td style="padding:6px 2px;font-size:11px;font-weight:700">${esc(e.teacher?.full_name)||'—'}</td>
             <td style="padding:6px 2px;text-align:center;font-size:11px">${e.memorization_plan||0}/10</td>
             <td style="padding:6px 2px;text-align:center;font-size:11px">${e.review_plan||0}/10</td>
             <td style="padding:6px 2px;text-align:center;font-size:11px">${e.circle_record||0}/10</td>
@@ -5592,7 +5592,7 @@ async function loadTop3() {
     if (CP.role === 'teacher') {
       const { data: circles } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id);
       if (circles?.length) {
-        sel.innerHTML = '<option value="">اختر حلقة لعرض فرسانها</option>' + circles.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+        sel.innerHTML = '<option value="">اختر حلقة لعرض فرسانها</option>' + circles.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
         if (circles.length === 1) sel.value = circles[0].id;
       }
     } else if (CP.role === 'supervisor') {
@@ -5600,7 +5600,7 @@ async function loadTop3() {
       if (links?.length) {
         const ids = links.map(l => l.circle_id);
         const { data: circles } = await sb.from('circles').select('id,name').in('id', ids);
-        sel.innerHTML = '<option value="">اختر حلقة لعرض فرسانها</option>' + (circles||[]).map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+        sel.innerHTML = '<option value="">اختر حلقة لعرض فرسانها</option>' + (circles||[]).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
       }
     } else {
       await populateSel('top3-circle','circles');
@@ -5874,14 +5874,14 @@ async function loadParent() {
     const studentRank = (circleTop||[]).findIndex(cs=>cs.id===s.id);
     const heroesHtml = circleTop?.length ? `
       <div style="background:white;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:var(--shadow-sm)">
-        <div style="font-size:13px;font-weight:700;color:var(--gd);margin-bottom:12px">🏆 فرسان الحلقة — ${s.circles?.name||''}</div>
+        <div style="font-size:13px;font-weight:700;color:var(--gd);margin-bottom:12px">🏆 فرسان الحلقة — ${esc(s.circles?.name)||''}</div>
         ${circleTop.map((cs,i) => `
           <div style="display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;margin-bottom:6px;background:${cs.id===s.id?'#e8f5e9':'#fafafa'};border:${cs.id===s.id?'1.5px solid #1d6b3a':'1.5px solid #f0f0f0'}">
             <div>${svgMedal(i,30)}</div>
-            <div style="flex:1;font-size:14px;font-weight:700;color:${cs.id===s.id?'#1d6b3a':'var(--ink)'}">${cs.full_name}${cs.id===s.id?' 👈':''}</div>
+            <div style="flex:1;font-size:14px;font-weight:700;color:${cs.id===s.id?'#1d6b3a':'var(--ink)'}">${esc(cs.full_name)}${cs.id===s.id?' 👈':''}</div>
             <div style="font-size:15px;font-weight:900;color:var(--gold)">⭐ ${cs.total_points||0}</div>
           </div>`).join('')}
-        ${studentRank>=0 ? `<div style="text-align:center;margin-top:8px;font-size:12px;color:var(--mid)">ترتيب ${s.full_name.split(' ')[0]} في الحلقة: <strong style="color:var(--gd)">#${studentRank+1}</strong></div>` : ''}
+        ${studentRank>=0 ? `<div style="text-align:center;margin-top:8px;font-size:12px;color:var(--mid)">ترتيب ${esc(s.full_name.split(' ')[0])} في الحلقة: <strong style="color:var(--gd)">#${studentRank+1}</strong></div>` : ''}
       </div>` : '';
 
     html += `
@@ -5892,11 +5892,11 @@ async function loadParent() {
       <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;position:relative">
         ${photo}
         <div style="flex:1;min-width:150px">
-          <h2 style="font-family:'Amiri',serif;color:var(--gold3);font-size:22px;margin-bottom:6px">${s.full_name}</h2>
+          <h2 style="font-family:'Amiri',serif;color:var(--gold3);font-size:22px;margin-bottom:6px">${esc(s.full_name)}</h2>
           <div style="font-size:12px;opacity:0.7;line-height:1.8">
-            🕌 ${s.circles?.name||'—'}<br>
-            👨‍🏫 ${s.circles?.teacher_name||'—'}<br>
-            📅 ${s.circles?.schedule||'—'}
+            🕌 ${esc(s.circles?.name)||'—'}<br>
+            👨‍🏫 ${esc(s.circles?.teacher_name)||'—'}<br>
+            📅 ${esc(s.circles?.schedule)||'—'}
           </div>
         </div>
         <div style="text-align:center;background:rgba(255,255,255,0.08);border-radius:16px;padding:14px 18px">
@@ -5934,14 +5934,14 @@ async function loadParent() {
       <div style="font-size:12px;font-weight:700;color:var(--gd);margin-bottom:10px">📖 آخر جلسة حفظ</div>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <div>
-          <div style="font-size:15px;font-weight:700;color:var(--ink)">${lastMemo.surah_from} ← ${lastMemo.surah_to}</div>
+          <div style="font-size:15px;font-weight:700;color:var(--ink)">${esc(lastMemo.surah_from)} ← ${esc(lastMemo.surah_to)}</div>
           <div style="font-size:12px;color:var(--mid);margin-top:3px">${lastMemo.verses_count||0} آية | ${lastMemo.date}</div>
         </div>
         <span style="background:${lastMemo.mastery==='excellent'?'#e3f3e8':lastMemo.mastery==='very_good'?'#e0eefb':(lastMemo.mastery==='good'||lastMemo.mastery==='needs_review')?'#fdf1d9':'#fbe4e4'};color:${lastMemo.mastery==='excellent'?'#1d6b3a':lastMemo.mastery==='very_good'?'#14568f':(lastMemo.mastery==='good'||lastMemo.mastery==='needs_review')?'#a66a0c':'#a3262b'};padding:6px 14px;border-radius:50px;font-size:12px;font-weight:700">
           ${masteryAr[lastMemo.mastery]||lastMemo.mastery}
         </span>
       </div>
-      ${lastMemo.notes?`<div style="margin-top:8px;font-size:12px;color:var(--mid);padding:8px;background:var(--gray);border-radius:8px">💬 ${lastMemo.notes}</div>`:''}
+      ${lastMemo.notes?`<div style="margin-top:8px;font-size:12px;color:var(--mid);padding:8px;background:var(--gray);border-radius:8px">💬 ${esc(lastMemo.notes)}</div>`:''}
     </div>` : `
     <div style="background:white;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:var(--shadow-sm);text-align:center;color:var(--mid)">
       <div style="font-size:24px;opacity:0.3">📖</div>
@@ -6069,8 +6069,8 @@ async function loadTeacherHome() {
       <div style="position:absolute;top:-20px;left:-20px;width:120px;height:120px;border-radius:50%;background:rgba(201,161,83,0.08);pointer-events:none"></div>
       <div style="position:absolute;bottom:-30px;right:-30px;width:150px;height:150px;border-radius:50%;background:rgba(201,161,83,0.05);pointer-events:none"></div>
       <div style="position:relative">
-        <h2 style="font-family:'Amiri',serif;color:var(--gold3);font-size:20px;margin-bottom:8px">🕌 ${circles.map(c=>c.name).join(' + ')}</h2>
-        <p style="opacity:0.75;font-size:13px;line-height:1.8;margin-bottom:12px">📅 ${circle.schedule||'—'} &nbsp;|&nbsp; 📍 ${circle.location||'—'}</p>
+        <h2 style="font-family:'Amiri',serif;color:var(--gold3);font-size:20px;margin-bottom:8px">🕌 ${circles.map(c=>esc(c.name)).join(' + ')}</h2>
+        <p style="opacity:0.75;font-size:13px;line-height:1.8;margin-bottom:12px">📅 ${esc(circle.schedule)||'—'} &nbsp;|&nbsp; 📍 ${esc(circle.location)||'—'}</p>
         <div style="display:flex;align-items:center;gap:16px">
           <div style="background:rgba(255,255,255,0.1);border-radius:14px;padding:12px 20px;text-align:center;border:1px solid rgba(201,161,83,0.3)">
             <div style="font-size:32px;font-weight:900;color:var(--gold3)">${totalStudents}</div>
@@ -6390,8 +6390,8 @@ async function loadSupHome() {
     <div class="sc"><div class="si">🕌</div><div><div class="sn">${circles?.length||0}</div><div class="sl">حلقات تحت إشرافك</div></div></div>
     <div class="sc" style="border-color:var(--gold)"><div class="si" style="background:#fdf1d9">🎓</div><div><div class="sn">${totalStudents}</div><div class="sl">إجمالي الطلاب</div></div></div>
     <div class="sc" style="border-color:#14568f"><div class="si" style="background:#e0eefb">📅</div><div><div class="sn">${avgAtt}%</div><div class="sl">متوسط الحضور</div></div></div>
-    ${bestAttCircle  ? `<div class="sc" style="border-color:#1d6b3a"><div class="si" style="background:#e3f3e8">🏆</div><div><div class="sn" style="font-size:13px">${bestAttCircle.circle.name}</div><div class="sl">أعلى حضور (${bestAttCircle.attRate}%)</div></div></div>` : ''}
-    ${bestMemoCircle ? `<div class="sc" style="border-color:#c9a153"><div class="si" style="background:#fdf1d9">📖</div><div><div class="sn" style="font-size:13px">${bestMemoCircle.circle.name}</div><div class="sl">أعلى حفظ (${bestMemoCircle.memoAvg}/5)</div></div></div>` : ''}
+    ${bestAttCircle  ? `<div class="sc" style="border-color:#1d6b3a"><div class="si" style="background:#e3f3e8">🏆</div><div><div class="sn" style="font-size:13px">${esc(bestAttCircle.circle.name)}</div><div class="sl">أعلى حضور (${bestAttCircle.attRate}%)</div></div></div>` : ''}
+    ${bestMemoCircle ? `<div class="sc" style="border-color:#c9a153"><div class="si" style="background:#fdf1d9">📖</div><div><div class="sn" style="font-size:13px">${esc(bestMemoCircle.circle.name)}</div><div class="sl">أعلى حفظ (${bestMemoCircle.memoAvg}/5)</div></div></div>` : ''}
   </div>
 
   <!-- جدول المقارنة -->
@@ -6418,8 +6418,8 @@ async function loadSupHome() {
               const attColor = s.attRate>=80?'be':s.attRate>=60?'br':'bw';
               const rank = i<3 ? svgMedal(i,22) : '';
               return `<tr>
-                <td><strong>${rank} ${s.circle.name}</strong></td>
-                <td>${s.circle.teacher_name||'—'}</td>
+                <td><strong>${rank} ${esc(s.circle.name)}</strong></td>
+                <td>${esc(s.circle.teacher_name)||'—'}</td>
                 <td><strong>${s.count}</strong></td>
                 <td>
                   <span class="badge ${attColor}">${s.attRate}%</span>
@@ -6515,11 +6515,11 @@ async function loadDonors() {
     const circleNames = circles.map(c=>c?.name).filter(Boolean).join('، ') || '—';
     return `<tr>
       <td style="color:var(--mid);font-weight:700">${i+1}</td>
-      <td><strong>${d.full_name}</strong>${d.notes?`<br><small style="color:var(--mid)">${d.notes}</small>`:''}</td>
-      <td>${d.phone||'—'}</td>
-      <td><span style="font-size:12px">${circleNames}</span></td>
+      <td><strong>${esc(d.full_name)}</strong>${d.notes?`<br><small style="color:var(--mid)">${esc(d.notes)}</small>`:''}</td>
+      <td>${esc(d.phone)||'—'}</td>
+      <td><span style="font-size:12px">${esc(circleNames)}</span></td>
       <td>
-        <button class="btn btn-g btn-sm" onclick="showDonorReport('${d.id}','${escJs(d.full_name)}','${d.phone||''}')">📋 تقرير</button>
+        <button class="btn btn-g btn-sm" onclick="showDonorReport('${d.id}','${escJs(d.full_name)}','${escJs(d.phone)||''}')">📋 تقرير</button>
         <button class="btn btn-o btn-sm" onclick="editDonor('${d.id}')">✏️</button>
         <button class="btn btn-r btn-sm" onclick="delDonor('${d.id}')">حذف</button>
       </td></tr>`;
@@ -6556,7 +6556,7 @@ async function loadDonorCirclesChecks(checkedIds=[]) {
     <label style="display:flex;align-items:center;gap:8px;padding:6px;cursor:pointer;border-radius:6px;margin-bottom:3px;background:${checkedIds.includes(c.id)?'#e8f5e9':'transparent'}">
       <input type="checkbox" value="${c.id}" ${checkedIds.includes(c.id)?'checked':''}
         onchange="this.closest('label').style.background=this.checked?'#e8f5e9':'transparent'">
-      <span style="font-size:13px">${c.name}</span>
+      <span style="font-size:13px">${esc(c.name)}</span>
     </label>`).join('') || '';
 }
 
@@ -6720,10 +6720,10 @@ async function showDonorReport(donorId, donorName, donorPhone) {
       const sSBehAvg=sBeh.length?(sBeh.reduce((t,b)=>t+b.score,0)/sBeh.length).toFixed(1):'—';
       const sRate=(sPresent+sAbsent)?Math.round(sPresent/(sPresent+sAbsent)*100):0;
       const sc=sRate>=80?'be':sRate>=60?'br':'bw';
-      return `<tr><td><strong>${s.full_name}</strong></td><td><span class="badge ${sc}">${sRate}%</span> (${sPresent}✓ ${sAbsent}✗)</td><td>${sVerses} آية (${sMemo.length} جلسة)</td><td>${sSBehAvg}/5</td></tr>`;
+      return `<tr><td><strong>${esc(s.full_name)}</strong></td><td><span class="badge ${sc}">${sRate}%</span> (${sPresent}✓ ${sAbsent}✗)</td><td>${sVerses} آية (${sMemo.length} جلسة)</td><td>${sSBehAvg}/5</td></tr>`;
     }).join('');
     html+=`<div class="report-card" style="margin-bottom:16px">
-      <div class="report-card-head"><h3>🕌 ${circle.name}</h3><span style="color:var(--gold3);font-size:13px">المحفظ: ${circle.teacher_name||'—'} | <span class="badge ${attColor}">${sAttRate}% حضور</span></span></div>
+      <div class="report-card-head"><h3>🕌 ${esc(circle.name)}</h3><span style="color:var(--gold3);font-size:13px">المحفظ: ${esc(circle.teacher_name)||'—'} | <span class="badge ${attColor}">${sAttRate}% حضور</span></span></div>
       <div class="report-section">
         <div class="stat-row">
           <div class="stat-box"><div class="num">${students?.length||0}</div><div class="lbl">طالب</div></div>
@@ -6804,7 +6804,7 @@ async function downloadDonorPDF(donorName) {
       <div style="font-size:18px;font-weight:900;color:#0a1e12;margin-bottom:4px">مركز التراث لتحفيظ القرآن الكريم</div>
       <div style="font-size:13px;color:#3d7a4a;font-weight:700">فرع الجهراء</div>
     </div>
-    <h2 style="text-align:center;font-size:16px;color:#0a1e12;margin:12px 0 4px">تقرير المتبرع: ${donorName}</h2>
+    <h2 style="text-align:center;font-size:16px;color:#0a1e12;margin:12px 0 4px">تقرير المتبرع: ${esc(donorName)}</h2>
     <p style="text-align:center;font-size:11px;color:#888;margin-bottom:16px">تاريخ التقرير: ${new Date().toLocaleDateString('ar-KW')}</p>
     ${content.innerHTML}
     <div style="margin-top:20px;text-align:center;font-size:12px;color:#555;border-top:2px solid #0a1e12;padding-top:10px;font-weight:700">
@@ -6851,8 +6851,8 @@ function printDonorReport(donorName) {
   const circlesHtml = (data.circles||[]).map((c,ci) => `
     <div style="border:2px solid #C9A961;border-radius:14px;padding:18px;margin-bottom:18px;background:#fffdf5">
       <div style="background:linear-gradient(135deg,#0a1e12,#1a5230);color:white;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:14px;font-weight:800">🕌 ${c.name}</span>
-        <span style="font-size:12px;opacity:0.85">المحفظ: ${c.teacher} | الحضور: ${c.attRate}%</span>
+        <span style="font-size:14px;font-weight:800">🕌 ${esc(c.name)}</span>
+        <span style="font-size:12px;opacity:0.85">المحفظ: ${esc(c.teacher)} | الحضور: ${c.attRate}%</span>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:11.5px">
         <thead><tr style="background:#0a1e12">
@@ -6863,7 +6863,7 @@ function printDonorReport(donorName) {
         </tr></thead>
         <tbody>
           ${(c.students||[]).map((s,i) => `<tr style="page-break-inside:avoid;background:${i%2===0?'#f9f9f9':'white'}">
-            <td style="padding:7px 10px;border:1px solid #ddd;font-weight:600">${s.name}</td>
+            <td style="padding:7px 10px;border:1px solid #ddd;font-weight:600">${esc(s.name)}</td>
             <td style="padding:7px 10px;border:1px solid #ddd;text-align:center;color:${s.attRate>=80?'#1d6b3a':s.attRate>=60?'#a66a0c':'#a3262b'};font-weight:700">${s.attRate}%</td>
             <td style="padding:7px 10px;border:1px solid #ddd;text-align:center">${s.verses} آية (${s.sessions} جلسة)</td>
             <td style="padding:7px 10px;border:1px solid #ddd;text-align:center">${s.beh}/5</td>
@@ -6892,7 +6892,7 @@ function printDonorReport(donorName) {
       <div style="font-size:13px;color:rgba(255,255,255,0.8);margin-bottom:12px">جمعية إحياء التراث الإسلامي — فرع الجهراء</div>
       <div style="background:rgba(201,169,97,0.2);border:1px solid rgba(201,169,97,0.4);border-radius:8px;padding:8px 16px;display:inline-block">
         <div style="font-size:13px;color:#C9A961;font-weight:600">تقرير الداعم الكريم</div>
-        <div style="font-size:17px;color:white;font-weight:900;margin-top:2px">${donorName}</div>
+        <div style="font-size:17px;color:white;font-weight:900;margin-top:2px">${esc(donorName)}</div>
         <div style="font-size:12px;color:rgba(255,255,255,0.7);margin-top:2px">${monthName} — بتاريخ: ${new Date().toLocaleDateString('ar-KW')}</div>
       </div>
     </div>
@@ -6979,9 +6979,9 @@ async function loadNotifications() {
     <div class="notif-item ${n.is_read ? '' : 'unread'}" onclick="openNotif('${n.id}','${n.related_id||''}')">
       <div class="notif-icon">${n.type === 'monthly_report' ? '📋' : '🔔'}</div>
       <div class="notif-text">
-        <div class="notif-title">${n.title}</div>
-        <div class="notif-body-text">${n.body}</div>
-        <div class="notif-time">${formatTime(n.created_at)} · ${n.from_user?.full_name||'النظام'}</div>
+        <div class="notif-title">${esc(n.title)}</div>
+        <div class="notif-body-text">${esc(n.body)}</div>
+        <div class="notif-time">${formatTime(n.created_at)} · ${esc(n.from_user?.full_name)||'النظام'}</div>
       </div>
     </div>`).join('');
 }
@@ -7427,11 +7427,7 @@ async function markParentMessageRead(id) {
   loadParentMessageBadge(); // ولتحديث عداد أيقونة رسائل أولياء الأمور المخصصة
 }
 
-function escapeHtml(str) {
-  const d = document.createElement('div');
-  d.textContent = str;
-  return d.innerHTML;
-}
+function escapeHtml(str) { return esc(str); }
 
 // ===================== SUPERVISOR COMPARE =====================
 let _cmpData = null; // آخر نتائج المقارنة (للطباعة والإرسال)
@@ -7656,7 +7652,7 @@ async function initWeeklyReport() {
   if (circleSel) {
     const { data: circles } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).order('name');
     if (circles?.length) {
-      circleSel.innerHTML = '<option value="">اختر الحلقة</option>' + circles.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      circleSel.innerHTML = '<option value="">اختر الحلقة</option>' + circles.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
       if (circles.length === 1) {
         circleSel.value = circles[0].id;
         document.getElementById('weekly-circle-wrap').style.display = 'none';
@@ -7740,10 +7736,10 @@ async function generateWeeklyReport() {
   const studentsHtml = studentData.map(s => `
     <div class="student-report-row">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:6px">
-        <div style="font-weight:700">${s.name}</div>
+        <div style="font-weight:700">${esc(s.name)}</div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         ${s.phone ? `<span class="wk-st" data-sid="${s.id}" data-sent="${s.sent ? 1 : 0}" style="padding:4px 12px;border-radius:20px;font-size:11px;font-weight:800;${s.sent ? 'background:#e3f5e9;color:#1d6b3a;border:1px solid #9dd5b0' : 'background:#fbe4e4;color:#a3262b;border:1px solid #f0b4b4'}">${s.sent ? '✔ تم الإرسال' : '✘ لم يُرسل'}</span>` : ''}
-        ${s.phone ? `<button onclick="sendWeeklyWA('${s.phone}','${s.name.replace(/'/g,"\\'")}',${s.present},${s.absent},${s.excused},${s.memoSessions},${s.memoVerses},'${s.memoMastery}','${s.behAvg}','${startDate}','${endDate}','${s.circle_id}','${s.id}')"
+        ${s.phone ? `<button onclick="sendWeeklyWA('${escJs(s.phone)}','${escJs(s.name)}',${s.present},${s.absent},${s.excused},${s.memoSessions},${s.memoVerses},'${s.memoMastery}','${s.behAvg}','${startDate}','${endDate}','${s.circle_id}','${s.id}')"
           style="padding:5px 12px;background:#25D366;color:white;border:none;border-radius:20px;cursor:pointer;font-size:11px;font-family:'Cairo',sans-serif;font-weight:700">
           📱 إرسال لولي الأمر
         </button>` : '<span style="font-size:11px;color:var(--mid)">لا يوجد هاتف</span>'}
@@ -7777,7 +7773,7 @@ async function generateWeeklyReport() {
       <div class="report-section">
         <div id="wk-sent-bar"></div>
         <h4>🎓 تفاصيل الطلاب — اضغط 📱 لإرسال تقرير ولي الأمر عبر واتساب</h4>
-        ${studentsHtml}${absentAllWeek.length ? `<div style="margin-top:10px;font-size:12px;color:var(--mid);background:#fdf6e3;border-radius:10px;padding:8px 12px">ℹ️ لم يُدرج ${absentAllWeek.length} طالب لغيابهم طوال الفترة: ${absentAllWeek.map(x => x.name).join('، ')}</div>` : ''}
+        ${studentsHtml}${absentAllWeek.length ? `<div style="margin-top:10px;font-size:12px;color:var(--mid);background:#fdf6e3;border-radius:10px;padding:8px 12px">ℹ️ لم يُدرج ${absentAllWeek.length} طالب لغيابهم طوال الفترة: ${absentAllWeek.map(x => esc(x.name)).join('، ')}</div>` : ''}
       </div>
     </div>`;
   updateWeeklySentBar();
@@ -7843,7 +7839,7 @@ async function initMonthlyReport() {
   if (circleSel) {
     const { data: circles } = await sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).order('name');
     if (circles?.length) {
-      circleSel.innerHTML = '<option value="">اختر الحلقة</option>' + circles.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      circleSel.innerHTML = '<option value="">اختر الحلقة</option>' + circles.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
       // إذا كانت حلقة واحدة فقط اختارها تلقائياً
       if (circles.length === 1) circleSel.value = circles[0].id;
       // إخفاء القائمة إذا كان لديه حلقة واحدة فقط
@@ -7973,7 +7969,17 @@ function sendStudentWA(phone, name, present, absent, memoVerses, memoFrom, memoT
   window.open('https://wa.me/' + waPhone + '?text=' + encodeURIComponent(msg), '_blank');
 }
 
+// بيانات التقرير المحفوظة يكتبها المحفظ: لا نقبل في خانات الأرقام إلا أرقاماً
+function safeReport(d) {
+  const TEXT = ['name','phone','memoFrom','memoTo','circles','teacherNotes','circle_id','id'];
+  const clean = (x, k) => Array.isArray(x) ? x.map(y => clean(y, k))
+    : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([kk, y]) => [kk, clean(y, kk)]))
+    : typeof x === 'string' && !TEXT.includes(k) && !/^(-?\d+(\.\d+)?|—)?$/.test(x) ? '—' : x;
+  return clean(d || {}, '');
+}
+
 function renderReportPreview(data, month, year, reportId, status) {
+  data = safeReport(data);
   const preview = document.getElementById('report-preview');
   const statusBadge = status === 'submitted'
     ? '<span class="report-status-submitted">✅ تم الإرسال للمشرف</span>'
@@ -7982,8 +7988,8 @@ function renderReportPreview(data, month, year, reportId, status) {
   let studentsHtml = data.students.map(s => `
     <div class="student-report-row">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:6px">
-        <div style="font-weight:700;min-width:140px">${s.name}</div>
-        ${s.phone ? `<button onclick="sendStudentWA('${s.phone}','${s.name.replace(/'/g,"\\'")}',${s.present},${s.absent},${s.memoVerses},'${(s.memoFrom||'').replace(/'/g,"\\'")}','${(s.memoTo||'').replace(/'/g,"\\'")}',${s.reviewSessions},'${data.month||''}','${data.year||''}')"
+        <div style="font-weight:700;min-width:140px">${esc(s.name)}</div>
+        ${s.phone ? `<button onclick="sendStudentWA('${escJs(s.phone)}','${escJs(s.name)}',${s.present},${s.absent},${s.memoVerses},'${escJs(s.memoFrom)}','${escJs(s.memoTo)}',${s.reviewSessions},'${data.month||''}','${data.year||''}')"
           style="padding:5px 12px;background:#25D366;color:white;border:none;border-radius:20px;cursor:pointer;font-size:11px;font-family:'Cairo',sans-serif;font-weight:700;white-space:nowrap">
           📱 واتساب
         </button>` : '<span style="font-size:11px;color:var(--mid)">لا يوجد هاتف</span>'}
@@ -7992,7 +7998,7 @@ function renderReportPreview(data, month, year, reportId, status) {
         <span class="badge be">✓ ${s.present}</span>
         <span class="badge ba">✗ ${s.absent}</span>
         <span class="badge bex">~ ${s.excused}</span>
-        <span class="badge bg">📖 مجموع الحفظ: ${s.memoVerses} آية${s.memoFrom!=='—' ? ` (من ${s.memoFrom} إلى ${s.memoTo})` : ''}</span>
+        <span class="badge bg">📖 مجموع الحفظ: ${s.memoVerses} آية${s.memoFrom!=='—' ? ` (من ${esc(s.memoFrom)} إلى ${esc(s.memoTo)})` : ''}</span>
         <span class="badge br">🔄 ${s.reviewSessions} مراجعة</span>
         <span class="badge bp">🌟 ${s.behAvg}/5</span>
       </div>
@@ -8021,11 +8027,11 @@ function renderReportPreview(data, month, year, reportId, status) {
       <div class="report-section">
         <h4>✍️ ملاحظات المحفظ</h4>
         <textarea id="teacher-notes-input" rows="4" style="width:100%;padding:12px;border:1.5px solid var(--gray2);border-radius:10px;font-family:'Cairo',sans-serif;font-size:13px;resize:vertical"
-          placeholder="أضف ملاحظاتك وتوصياتك هنا...">${data.teacherNotes||''}</textarea>
+          placeholder="أضف ملاحظاتك وتوصياتك هنا...">${esc(data.teacherNotes)||''}</textarea>
       </div>
       ${status !== 'submitted' ? `
       <div class="report-section" style="background:var(--gray);border-radius:0 0 18px 18px;display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn btn-o" onclick="printMonthlyReport('${reportId}','${(CP.full_name||'').replace(/'/g,"\\'")}',${month},${year})" style="width:auto;padding:12px 24px">
+        <button class="btn btn-o" onclick="printMonthlyReport('${reportId}','${escJs(CP.full_name)}',${month},${year})" style="width:auto;padding:12px 24px">
           🖨️ معاينة / طباعة الكشف
         </button>
         <button class="btn-pri" onclick="submitMonthlyReport('${reportId}',${month},${year})" style="width:auto;padding:12px 32px">
@@ -8034,7 +8040,7 @@ function renderReportPreview(data, month, year, reportId, status) {
       </div>` : `<div class="report-section" style="background:#e3f3e8;border-radius:0 0 18px 18px;text-align:center;color:#1d6b3a;font-weight:700">
         ✅ تم إرسال هذا التقرير للمشرف بنجاح
         <div style="margin-top:10px">
-          <button class="btn btn-o btn-sm" onclick="printMonthlyReport('${reportId}','${(CP.full_name||'').replace(/'/g,"\\'")}',${month},${year})">🖨️ طباعة الكشف</button>
+          <button class="btn btn-o btn-sm" onclick="printMonthlyReport('${reportId}','${escJs(CP.full_name)}',${month},${year})">🖨️ طباعة الكشف</button>
         </div>
       </div>`}
     </div>`;
@@ -8120,7 +8126,7 @@ async function loadReportsView() {
   }
 
   list.innerHTML = reports.map(r => {
-    const d = r.report_data || {};
+    const d = safeReport(r.report_data);
     // نستخدم اسم الحلقة المجمَّد وقت توليد التقرير (وليس اسمها الحالي)
     // لأن اسم الحلقة قد يتغيّر لاحقًا، فيسبب التباسًا بين تقارير أشهر مختلفة لنفس الحلقة
     const circleName = d.circles || '';
@@ -8132,13 +8138,13 @@ async function loadReportsView() {
       <div class="report-card">
         <div class="report-card-head">
           <div>
-            <h3>👨‍🏫 ${r.teacher?.full_name || '—'}${circleName ? ` <span style="font-weight:600;color:var(--gold);font-size:14px">— 🕌 ${circleName}</span>` : ''}</h3>
+            <h3>👨‍🏫 ${esc(r.teacher?.full_name) || '—'}${circleName ? ` <span style="font-weight:600;color:var(--gold);font-size:14px">— 🕌 ${esc(circleName)}</span>` : ''}</h3>
             ${submittedDate}
           </div>
           <div style="display:flex;align-items:center;gap:10px">
             ${statusBadge}
             <button class="btn btn-g btn-sm" onclick="showFullReport('${r.id}')">عرض التفاصيل</button>
-            <button class="btn btn-o btn-sm" onclick="printMonthlyReport('${r.id}','${r.teacher?.full_name||''}',${r.month},${r.year})">🖨️ طباعة</button>
+            <button class="btn btn-o btn-sm" onclick="printMonthlyReport('${r.id}','${escJs(r.teacher?.full_name)||''}',${r.month},${r.year})">🖨️ طباعة</button>
           </div>
         </div>
         <div class="report-section">
@@ -8149,7 +8155,7 @@ async function loadReportsView() {
             <div class="stat-box"><div class="num">${d.totals?.totalMemoVerses||0}</div><div class="lbl">آية محفوظة</div></div>
             <div class="stat-box"><div class="num">${d.totals?.totalReviewSessions||0}</div><div class="lbl">مراجعة</div></div>
           </div>
-          ${r.teacher_notes ? `<div style="margin-top:12px;padding:12px;background:var(--gray);border-radius:10px;font-size:13px;border-right:3px solid var(--gold)"><strong>ملاحظات المحفظ:</strong><br>${r.teacher_notes}</div>` : ''}
+          ${r.teacher_notes ? `<div style="margin-top:12px;padding:12px;background:var(--gray);border-radius:10px;font-size:13px;border-right:3px solid var(--gold)"><strong>ملاحظات المحفظ:</strong><br>${esc(r.teacher_notes)}</div>` : ''}
         </div>
       </div>`;
   }).join('');
@@ -8161,7 +8167,7 @@ async function printMonthlyReport(reportId, teacherName, month, year) {
     .eq('id', reportId).single();
   if (!r) return;
 
-  const d = r.report_data || {};
+  const d = safeReport(r.report_data);
   const monthName = MONTHS_AR[month] || '';
   // نفضّل اسم الحلقة المخزَّن داخل بيانات التقرير نفسه وقت توليده (d.circles)
   // لأنه أوثق من العلاقة الحالية عبر circle_id، والتي قد تكون تغيّرت لاحقًا
@@ -8170,12 +8176,12 @@ async function printMonthlyReport(reportId, teacherName, month, year) {
   const studentsRows = (d.students||[]).map((s,i) => `
     <tr style="background:${i%2===0?'#f5f5f5':'white'}">
       <td style="padding:8px 10px;font-size:11px">${i+1}</td>
-      <td style="padding:8px 10px;font-size:11px;font-weight:600">${s.name}</td>
+      <td style="padding:8px 10px;font-size:11px;font-weight:600">${esc(s.name)}</td>
       <td style="padding:8px 10px;text-align:center;font-size:11px">${s.present||0}</td>
       <td style="padding:8px 10px;text-align:center;font-size:11px">${s.absent||0}</td>
       <td style="padding:8px 10px;text-align:center;font-size:11px">${s.memoVerses||0}</td>
-      <td style="padding:8px 10px;text-align:center;font-size:10px">${s.memoFrom||'—'}</td>
-      <td style="padding:8px 10px;text-align:center;font-size:10px">${s.memoTo||'—'}</td>
+      <td style="padding:8px 10px;text-align:center;font-size:10px">${esc(s.memoFrom)||'—'}</td>
+      <td style="padding:8px 10px;text-align:center;font-size:10px">${esc(s.memoTo)||'—'}</td>
       <td style="padding:8px 10px;text-align:center;font-size:11px">${s.reviewSessions||0}</td>
       <td style="padding:8px 10px;text-align:center;font-size:11px">${s.behAvg||'—'}</td>
     </tr>`).join('');
@@ -8229,7 +8235,7 @@ async function printMonthlyReport(reportId, teacherName, month, year) {
     ${r.teacher_notes ? `
     <div style="margin-top:14px;padding:12px;background:#f5f2ea;border-radius:8px;border-right:4px solid #0a1e12">
       <strong style="font-size:12px">✍️ ملاحظات المحفظ:</strong>
-      <p style="font-size:11px;margin-top:6px;line-height:1.7">${r.teacher_notes}</p>
+      <p style="font-size:11px;margin-top:6px;line-height:1.7">${esc(r.teacher_notes)}</p>
     </div>` : ''}`;
 
   openPrintWindow();
@@ -8288,17 +8294,17 @@ async function showFullReport(reportId) {
 }
 
 function showReportModal(r) {
-  const d = r.report_data || {};
+  const d = safeReport(r.report_data);
   const circleName = d.circles || r.circle?.name || '';
   document.getElementById('report-view-title').textContent = `تقرير ${circleName ? circleName + ' — ' : ''}${r.teacher?.full_name||'—'} — ${MONTHS_AR[r.month]} ${r.year}`;
 
   let studentsHtml = (d.students||[]).map(s => `
     <div class="student-report-row">
-      <div style="font-weight:700;min-width:140px">${s.name}</div>
+      <div style="font-weight:700;min-width:140px">${esc(s.name)}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <span class="badge be">✓ ${s.present} حاضر</span>
         <span class="badge ba">✗ ${s.absent} غائب</span>
-        <span class="badge bg">📖 مجموع الحفظ: ${s.memoVerses||0} آية${s.memoFrom && s.memoFrom!=='—' ? ` (من ${s.memoFrom} إلى ${s.memoTo})` : ''}</span>
+        <span class="badge bg">📖 مجموع الحفظ: ${s.memoVerses||0} آية${s.memoFrom && s.memoFrom!=='—' ? ` (من ${esc(s.memoFrom)} إلى ${esc(s.memoTo)})` : ''}</span>
         <span class="badge br">🔄 ${s.reviewSessions} مراجعة</span>
         <span class="badge bp">🌟 ${s.behAvg}/5 سلوك</span>
       </div>
@@ -8314,7 +8320,7 @@ function showReportModal(r) {
     </div>
     <h4 style="margin-bottom:12px;font-size:14px;font-weight:700;color:var(--gd)">🎓 تفاصيل الطلاب</h4>
     ${studentsHtml}
-    ${r.teacher_notes ? `<div style="margin-top:16px;padding:14px;background:var(--gray4);border-radius:12px;border-right:3px solid var(--gold)"><strong>✍️ ملاحظات المحفظ:</strong><br><p style="margin-top:6px;font-size:13px;line-height:1.7">${r.teacher_notes}</p></div>` : ''}`;
+    ${r.teacher_notes ? `<div style="margin-top:16px;padding:14px;background:var(--gray4);border-radius:12px;border-right:3px solid var(--gold)"><strong>✍️ ملاحظات المحفظ:</strong><br><p style="margin-top:6px;font-size:13px;line-height:1.7">${esc(r.teacher_notes)}</p></div>` : ''}`;
 
   openM('m-report-view');
 }
