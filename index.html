@@ -6438,6 +6438,24 @@ ${memoSummary}
 }
 
 // ===================== SUPERVISOR HOME (ومتابعة الحلقات للمدير أيضًا) =====================
+// إحصاءات الحلقات تُحسب في القاعدة، لأن جلب السجلات الخام يتوقف عند 1000 سجل
+async function fetchCircleStats(circleIds, from, to) {
+  const { data, error } = await sb.rpc('circle_stats', { p_circles: circleIds, p_from: from || null, p_to: to || null });
+  if (error) { console.error('circle_stats:', error); return null; }
+  const map = {};
+  (data||[]).forEach(r => {
+    const n = k => Number(r[k]) || 0;
+    map[r.circle_id] = {
+      attRate: n('att_total') ? Math.round(n('att_present') / n('att_total') * 100) : 0,
+      memoAvg: n('memo_count') ? n('memo_grade_sum') / n('memo_count') : 0,
+      behAvg:  n('beh_count')  ? n('beh_sum') / n('beh_count') : 0,
+      verses: n('verses'), presentStudents: n('present_students'),
+      hasMemo: n('memo_count') > 0, hasBeh: n('beh_count') > 0
+    };
+  });
+  return map;
+}
+
 async function loadSupHome() {
   const c = document.getElementById('sup-content');
   let circleIds;
@@ -6460,41 +6478,29 @@ async function loadSupHome() {
   // جمع إحصائيات كل حلقة
   // نجيب كل الطلاب لكل الحلقات دفعة واحدة (بدل استعلام منفصل لكل حلقة)
   const { data: allStudents } = await sb.from('students').select('id,circle_id').in('circle_id', circleIds);
-  const allStudentIds = (allStudents||[]).map(s=>s.id);
-
-  // ونجيب كل بيانات الحضور والحفظ والسلوك لكل الطلاب دفعة واحدة أيضاً (3 استعلامات فقط بدلاً من 3×عدد الحلقات)
-  const [attAllRes, memoAllRes, behAllRes] = allStudentIds.length ? await Promise.all([
-    sb.from('attendance').select('student_id,status').in('student_id', allStudentIds),
-    sb.from('memorization_log').select('student_id,mastery').in('student_id', allStudentIds),
-    sb.from('behavior_log').select('student_id,score').in('student_id', allStudentIds)
-  ]) : [{data:[]},{data:[]},{data:[]}];
 
   // نطاق هذا الأسبوع (لحساب الطلاب "المستحقين" لتقرير هذا الأسبوع فقط لاحقًا)
   const weekStart = new Date();
   weekStart.setDate(weekStart.getDate() - weekStart.getDay());
   const weekStartStr = weekStart.toISOString().split('T')[0];
 
-  // فهرسة سريعة لكل طالب حسب حلقته لتوزيع البيانات محلياً بدون أي استعلامات إضافية
+  // عدد طلاب كل حلقة
   const studentsByCircle = {};
   (allStudents||[]).forEach(s => { (studentsByCircle[s.circle_id] ||= []).push(s.id); });
 
-  const circleStats = [];
-  for (const circle of (circles||[])) {
-    const studentIds = new Set(studentsByCircle[circle.id] || []);
-    const count = studentIds.size;
+  const [allStats, weekStats] = await Promise.all([
+    fetchCircleStats(circleIds), fetchCircleStats(circleIds, weekStartStr)
+  ]);
+  if (!allStats || !weekStats) { c.innerHTML = emptyDiv('⚠️','تعذر تحميل الإحصاءات، حاول مرة أخرى'); return; }
 
-    let attRate = 0, memoAvg = 0, behAvg = 0;
-    if (count > 0) {
-      const att = (attAllRes.data||[]).filter(a => studentIds.has(a.student_id));
-      const memo = (memoAllRes.data||[]).filter(m => studentIds.has(m.student_id));
-      const beh = (behAllRes.data||[]).filter(b => studentIds.has(b.student_id));
-
-      attRate = att.length ? Math.round(att.filter(a=>a.status==='present').length / att.length * 100) : 0;
-      memoAvg = memo.length ? (memo.reduce((s,m)=>s+gradeFromMastery(m.mastery),0)/memo.length).toFixed(1) : 0;
-      behAvg  = beh.length  ? (beh.reduce((s,b)=>s+b.score,0)/beh.length).toFixed(1) : 0;
-    }
-    circleStats.push({ circle, count, attRate, memoAvg, behAvg });
-  }
+  const circleStats = (circles||[]).map(circle => {
+    const count = (studentsByCircle[circle.id] || []).length;
+    const x = allStats[circle.id] || {};
+    return { circle, count,
+      attRate: x.attRate || 0,
+      memoAvg: x.hasMemo ? x.memoAvg.toFixed(1) : 0,
+      behAvg:  x.hasBeh  ? x.behAvg.toFixed(1) : 0 };
+  });
 
   // ترتيب الحلقات حسب نسبة الحضور
   circleStats.sort((a,b) => b.attRate - a.attRate);
@@ -6511,13 +6517,9 @@ async function loadSupHome() {
     Object.keys(acc).forEach(cid => { const cap = (studentsByCircle[cid] || []).length || Infinity; sentCountByCircle[cid] = Math.min(cap, acc[cid].ids.size + acc[cid].legacy); }); }
 
   // عدد الطلاب "المستحقين" لتقرير هذا الأسبوع = من حضر ولو مرة واحدة (نستثني الغياب الكامل)
-  const { data: weekAtt } = allStudentIds.length
-    ? await sb.from('attendance').select('student_id,status').in('student_id', allStudentIds).gte('date', weekStartStr)
-    : { data: [] };
-  const presentThisWeekIds = new Set((weekAtt||[]).filter(a=>a.status==='present').map(a=>a.student_id));
   const eligibleCountByCircle = {};
   Object.keys(studentsByCircle).forEach(cid => {
-    eligibleCountByCircle[cid] = studentsByCircle[cid].filter(sid => presentThisWeekIds.has(sid)).length;
+    eligibleCountByCircle[cid] = weekStats[cid]?.presentStudents || 0;
   });
 
   // بطاقات ملخص
@@ -7573,30 +7575,20 @@ async function loadSupCompare() {
   const circleIds = links.map(l=>l.circle_id);
   const { data: circles } = await sb.from('circles').select('id,name,teacher_name').in('id', circleIds);
 
-  const withRange = q => { if (range.from) q = q.gte('date', range.from); if (range.to) q = q.lt('date', range.to); return q; };
+  const [stats, studsRes] = await Promise.all([
+    fetchCircleStats(circleIds, range.from, range.to),
+    sb.from('students').select('id,circle_id').in('circle_id', circleIds)
+  ]);
+  if (!stats || studsRes.error) { c.innerHTML = emptyDiv('⚠️','تعذر تحميل الإحصاءات، حاول مرة أخرى'); return; }
 
-  const circleStats = [];
-  for (const circle of (circles||[])) {
-    const { data: students } = await sb.from('students').select('id').eq('circle_id', circle.id);
-    const studentIds = students?.map(s=>s.id) || [];
-    const count = studentIds.length;
-    let attRate=0, memoAvg=0, behAvg=0, totalVerses=0;
-    if (count>0) {
-      const [attR,memoR,behR] = await Promise.all([
-        withRange(sb.from('attendance').select('status').in('student_id',studentIds)),
-        withRange(sb.from('memorization_log').select('mastery,verses_count').in('student_id',studentIds)),
-        withRange(sb.from('behavior_log').select('score').in('student_id',studentIds))
-      ]);
-      const att=attR.data||[], memo=memoR.data||[], beh=behR.data||[];
-      attRate = att.length ? Math.round(att.filter(a=>a.status==='present').length/att.length*100) : 0;
-      memoAvg = memo.length ? memo.reduce((s,m)=>s+gradeFromMastery(m.mastery),0)/memo.length : 0;
-      behAvg  = beh.length  ? beh.reduce((s,b)=>s+b.score,0)/beh.length : 0;
-      totalVerses = memo.reduce((s,m)=>s+(m.verses_count||0),0);
-    }
+  const circleStats = (circles||[]).map(circle => {
+    const count = (studsRes.data||[]).filter(s => s.circle_id === circle.id).length;
+    const x = stats[circle.id] || {};
+    const attRate = x.attRate || 0, memoAvg = x.memoAvg || 0, behAvg = x.behAvg || 0, totalVerses = x.verses || 0;
     // المجموع من 15 = الحضور (من 5) + الحفظ (من 5) + السلوك (من 5) — نفس معادلة الفرسان
     const total = attRate/100*5 + memoAvg + behAvg;
-    circleStats.push({ circle, count, attRate, memoAvg, behAvg, totalVerses, total });
-  }
+    return { circle, count, attRate, memoAvg, behAvg, totalVerses, total };
+  });
   // الحلقة التي يقل عدد طلابها عن الحد الأدنى لا تدخل الترتيب (متوسطات عدد قليل جدًا من الطلاب تظلم الحلقات الكبيرة)
   const MIN_RANK = 8;
   const unranked = circleStats.filter(x => x.count < MIN_RANK);
