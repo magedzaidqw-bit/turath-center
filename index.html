@@ -746,6 +746,65 @@ const PARENT_PREFIX = 'Tr'; // كلمة مرور حسابات أولياء ال�
 const PARENT_DOMAIN = 'parent.turath.local';
 
 let CU = null, CP = null, authMode = 'admin';
+let mustChangePass = false; // ولي أمر دخل بكلمة المرور الافتراضية
+// حساب ولي الأمر الذي يستخدمه مراجع متجر آبل: لا نلزمه بالتغيير حتى لا يتعطل دخوله
+const REVIEW_PARENT_ID = '46e8aa45-8807-4087-a0bb-9f0a3d33e0b3';
+
+// هل هذه الكلمة هي الافتراضية لحساب ولي أمر (رقم الجوال، أو Tr + الرقم)؟
+function isDefaultParentPass(email, pass) {
+  const [phone, domain] = String(email || '').split('@');
+  return domain === PHONE_DOMAIN && (pass === phone || String(pass).toLowerCase() === (PARENT_PREFIX + phone).toLowerCase());
+}
+
+// شاشة إلزامية: لا يدخل ولي الأمر البرنامج قبل اختيار كلمة مرور جديدة
+function showForcePass() {
+  document.getElementById('force-pass')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'force-pass';
+  ov.style.cssText = 'position:fixed;inset:0;background:#0d2818;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;direction:rtl';
+  ov.innerHTML = `<div class="modal" style="margin:auto"><div class="mh"><h3>🔑 اختر كلمة مرور جديدة</h3></div><div class="mb">
+    <p style="font-size:13px;line-height:1.8;margin-bottom:12px">حفاظاً على بيانات ابنكم، غيّروا كلمة المرور الأولى قبل الدخول. احفظوها، وستدخلون بها مع رقم الجوال في المرات القادمة.</p>
+    <div id="fp-alert"></div>
+    <div class="fg"><label>كلمة المرور الجديدة (6 خانات على الأقل)</label><input type="password" id="fp-pass" autocomplete="new-password"></div>
+    <div class="fg"><label>تأكيد كلمة المرور</label><input type="password" id="fp-pass2" autocomplete="new-password"></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:12px"><input type="checkbox" id="fp-show" style="width:auto"> إظهار كلمة المرور</label>
+    <button class="btn-pri" id="fp-save">حفظ والدخول</button>
+    <button class="btn btn-o btn-sm" id="fp-out" style="margin-top:10px;width:100%">تسجيل الخروج</button>
+  </div></div>`;
+  document.body.appendChild(ov);
+  document.getElementById('fp-show').onchange = e => ['fp-pass','fp-pass2'].forEach(id => document.getElementById(id).type = e.target.checked ? 'text' : 'password');
+  document.getElementById('fp-save').onclick = saveForcedPass;
+  document.getElementById('fp-out').onclick = async () => { try { await sb.auth.signOut({ scope: 'local' }); } catch (e) {} location.reload(); };
+}
+
+// رسالة سبب رفض كلمة مرور ولي أمر، أو '' إن كانت مقبولة
+function parentPassProblem(p) {
+  const phone = String(CU?.email || '').split('@')[0];
+  if (p.length < 6) return 'كلمة المرور 6 خانات على الأقل';
+  if (isDefaultParentPass(CU?.email, p) || (phone && p.includes(phone))) return 'لا تستخدم رقم الجوال في كلمة المرور';
+  return '';
+}
+
+function passErrorText(error) {
+  if (error.code === 'weak_password' || /weak|easy to guess/i.test(error.message || '')) return 'كلمة المرور سهلة التخمين. اختر كلمة أقوى تجمع حروفاً وأرقاماً';
+  if (error.code === 'same_password' || /different from the old/i.test(error.message || '')) return 'اختر كلمة مختلفة عن الحالية';
+  return 'تعذر حفظ كلمة المرور: ' + error.message;
+}
+
+async function saveForcedPass() {
+  const p1 = document.getElementById('fp-pass').value, p2 = document.getElementById('fp-pass2').value;
+  const bad = parentPassProblem(p1) || (p1 !== p2 ? 'كلمتا المرور غير متطابقتين' : '');
+  if (bad) { showAlert('fp-alert', bad, 'err'); return; }
+  const btn = document.getElementById('fp-save'); btn.disabled = true;
+  try {
+    const { data, error } = await sb.auth.updateUser({ password: p1, data: { must_change_pass: false } });
+    if (error) { showAlert('fp-alert', passErrorText(error), 'err'); btn.disabled = false; return; }
+    if (data?.user) CU = data.user;
+    mustChangePass = false;
+    document.getElementById('force-pass').remove();
+    initApp();
+  } catch (e) { showAlert('fp-alert', 'خطأ في الاتصال. حاول مرة أخرى', 'err'); btn.disabled = false; }
+}
 
 document.getElementById('enter-btn').addEventListener('click', function() {
   document.getElementById('splash').style.display = 'none';
@@ -806,11 +865,12 @@ async function doLogin() {
   if (!email) { showAlert('auth-alert','أكمل جميع الحقول','err'); btn.disabled=false; btn.textContent='دخول'; return; }
 
   try {
-    let { data, error } = await sb.auth.signInWithPassword({ email, password: parentCandidates ? parentCandidates[0] : pass });
+    let usedPass = parentCandidates ? parentCandidates[0] : pass;
+    let { data, error } = await sb.auth.signInWithPassword({ email, password: usedPass });
     if (error && parentCandidates) {
       for (const cand of parentCandidates.slice(1)) {
         const r = await sb.auth.signInWithPassword({ email, password: cand });
-        if (!r.error) { data = r.data; error = null; break; }
+        if (!r.error) { data = r.data; error = null; usedPass = cand; break; }
       }
     }
     if (error) {
@@ -820,6 +880,11 @@ async function doLogin() {
       return;
     }
     CU = data.user;
+    mustChangePass = isDefaultParentPass(CU.email, usedPass);
+    if (mustChangePass && CU.id !== REVIEW_PARENT_ID) {
+      // نحفظ العلامة في الحساب حتى لا يتجاوز الشاشة بتحديث الصفحة
+      try { const r = await sb.auth.updateUser({ data: { must_change_pass: true } }); if (r.data?.user) CU = r.data.user; } catch (e) {}
+    }
     await loadProfile();
   } catch(e) {
     showAlert('auth-alert','خطأ في الاتصال','err');
@@ -838,6 +903,7 @@ async function loadProfile() {
     return;
   }
   CP = data;
+  if (CP.role === 'parent' && CU.id !== REVIEW_PARENT_ID && (mustChangePass || CU.user_metadata?.must_change_pass)) { showForcePass(); return; }
   initApp();
 }
 
@@ -1734,6 +1800,7 @@ function buildModals() {
       💡 أدخل رقم جوال ولي الأمر لإنشاء حسابه تلقائياً — سيدخل برقم جواله وكلمة المرور
     </div>
     <button class="btn-pri" onclick="saveStudent()">حفظ</button>
+    <button type="button" class="btn btn-o btn-sm" id="s-parent-reset" onclick="resetParentPass()" style="display:none;margin-top:10px;width:100%">🔑 إعادة كلمة مرور ولي الأمر إلى الافتراضية</button>
   </div></div></div>
 
   <div class="mo" id="m-quick"><div class="modal" style="max-width:760px"><div class="mh"><h3>⚡ الحضور والحفظ</h3><button class="mc" onclick="quickClose()">✕</button></div>
@@ -2996,7 +3063,25 @@ async function editStudent(id) {
     document.getElementById('s-circle').value = s.circle_id || '';
   }
 
+  document.getElementById('s-parent-reset').style.display = (CP.role === 'admin' && s.parent_id) ? '' : 'none';
   openM('m-student');
+}
+// للمدير: ولي أمر نسي كلمة مروره. تعود إلى Tr + الرقم، ويُلزم بتغييرها عند دخوله
+async function resetParentPass() {
+  const s = (window._studentsCache||[]).find(x => x.id === editingStudentId);
+  if (CP.role !== 'admin' || !s?.parent_id) return;
+  const phone = normParentPhone(s.parent_phone);
+  if (phone.length !== 8) { alert('⚠️ رقم جوال ولي الأمر المحفوظ غير صالح'); return; }
+  if (!confirm(`إعادة كلمة مرور ولي أمر «${s.full_name}» إلى: ${PARENT_PREFIX} + رقم الجوال ${phone}؟\nينطبق ذلك على كل أبنائه المرتبطين بالحساب.`)) return;
+  const btn = document.getElementById('s-parent-reset'); btn.disabled = true;
+  try {
+    const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: s.parent_id, new_password: PARENT_PREFIX + phone } });
+    let msg = data?.error || error?.message || '';
+    if (error) { try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch (e) {} }
+    if (msg) alert('❌ لم تتم الإعادة: ' + (/weak|easy to guess/i.test(msg) ? 'النظام يرفض هذه الكلمة لأنها سهلة التخمين' : msg));
+    else alert(`✅ تمت الإعادة. يدخل ولي الأمر برقم الجوال ${phone}، ثم يختار كلمة جديدة.`);
+  } catch (e) { alert('❌ خطأ في الاتصال'); }
+  btn.disabled = false;
 }
 function resetStudentForm() {
   editingStudentId = null;
@@ -3007,6 +3092,7 @@ function resetStudentForm() {
   document.getElementById('s-birth').value = '';
   document.getElementById('s-parent-phone').value = '';
   document.getElementById('s-parent-pass').value = '';
+  document.getElementById('s-parent-reset').style.display = 'none';
   ['s-parent-name','s-parent-civilid','s-area','s-parent-relation'].forEach(id => { const el=document.getElementById(id); if(el) el.value=''; });
   openM('m-student');
 }
@@ -5574,8 +5660,9 @@ async function changePassword() {
   if (!p1) { showAlert('pass-alert','أدخل كلمة المرور الجديدة','err'); return; }
   if (p1.length < 6) { showAlert('pass-alert','كلمة المرور 6 أحرف على الأقل','err'); return; }
   if (p1 !== p2) { showAlert('pass-alert','كلمتا المرور غير متطابقتان','err'); return; }
-  const { error } = await sb.auth.updateUser({ password: p1 });
-  if (error) { showAlert('pass-alert','خطأ: ' + error.message,'err'); return; }
+  if (CP.role === 'parent' && parentPassProblem(p1)) { showAlert('pass-alert', parentPassProblem(p1), 'err'); return; }
+  const { error } = await sb.auth.updateUser({ password: p1, data: { must_change_pass: false } });
+  if (error) { showAlert('pass-alert', passErrorText(error), 'err'); return; }
   showAlert('pass-alert','✅ تم تغيير كلمة المرور بنجاح','ok');
   document.getElementById('new-pass').value = '';
   document.getElementById('new-pass2').value = '';
