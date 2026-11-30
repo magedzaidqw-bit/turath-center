@@ -1669,9 +1669,6 @@ function buildModals() {
 
   <div class="mo" id="m-teacher"><div class="modal"><div class="mh"><h3>إضافة محفظ</h3><button class="mc" onclick="closeM('m-teacher')">✕</button></div>
   <div class="mb">
-    <div class="fg"><label>صورة البطاقة المدنية</label>
-      <label class="photo-up" id="t-photo-up"><input type="file" id="t-civilphoto" accept="image/*" onchange="previewPhoto('t-civilphoto','t-photo-up')">📷</label>
-    </div>
     <div class="fg"><label>الاسم الكامل</label><input type="text" id="t-name"></div>
     <div class="fg"><label>الرقم المدني (يُستخدم للدخول)</label><input type="text" id="t-civilid" inputmode="numeric" placeholder="290010112345"></div>
     <div class="fg"><label>كلمة المرور</label><input type="password" id="t-pass" placeholder="كلمة مرور للمحفظ"></div>
@@ -2155,7 +2152,7 @@ async function uploadPhoto(inputId, bucket) {
   const { data, error } = await sb.storage.from(bucket).upload(fileName, file);
   if (error) {
     console.error(error);
-    showGlobalError('تعذر رفع الملف (' + (inputId==='t-civilphoto' ? 'البطاقة المدنية' : 'الصورة') + '): ' + (error.message || 'خطأ غير معروف') + ' — تحقق من صلاحيات مساحة التخزين (Storage) في Supabase.');
+    showGlobalError('تعذر رفع الصورة: ' + (error.message || 'خطأ غير معروف') + ' — تحقق من صلاحيات مساحة التخزين (Storage) في Supabase.');
     return null;
   }
   const { data: urlData } = sb.storage.from(bucket).getPublicUrl(fileName);
@@ -2417,7 +2414,7 @@ async function loadTeachers() {
   // First: teachers with accounts (profiles)
   (profileTeachers||[]).forEach(t=>{
     const sc = avgs[t.id]||[], avg = sc.length?Math.round(sc.reduce((a,b)=>a+b,0)/sc.length):null;
-    const photo = t.civil_id_photo ? `<img src="${t.civil_id_photo}" class="avatar-sm">` : `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
+    const photo = `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
     rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td>${photo}</td><td><strong>${t.full_name}</strong></td><td>${t.civil_id||'—'}</td><td>${t.phone||'—'}</td><td><span class="badge be">حساب نشط</span></td>
       <td>${avg!==null?`<div style="display:flex;align-items:center;gap:6px"><strong style="min-width:45px;font-size:12px">${avg}/60</strong><div style="flex:1;background:#eee;border-radius:4px;height:6px;max-width:80px"><div style="background:#1d6b3a;border-radius:4px;height:6px;width:${Math.round(avg/60*100)}%"></div></div></div>`:'لم يُقيَّم'}</td>
       <td><button class="btn btn-gold btn-sm" onclick="openEvalFor('${t.id}')">تقييم</button> <button class="btn btn-o btn-sm" onclick="editProfile('${t.id}','${esc(t.full_name)}','${esc(t.phone||'')}','teacher')">✏️</button> <button class="btn btn-r btn-sm" onclick="delTeacher('${t.id}')">حذف</button></td></tr>`;
@@ -2473,9 +2470,8 @@ async function saveTeacher() {
   const email = civilId + '@' + CIVIL_DOMAIN;
   const { data: authData, error } = await sb.auth.signUp({ email, password: pass });
   if (error) { alert('خطأ: ' + error.message); return; }
-  const photoUrl = await uploadPhoto('t-civilphoto','civil-ids');
   if (authData.user) {
-    await sb.from('profiles').insert({ id: authData.user.id, full_name: name, role:'teacher', civil_id: civilId, phone, civil_id_photo: photoUrl });
+    await sb.from('profiles').insert({ id: authData.user.id, full_name: name, role:'teacher', civil_id: civilId, phone });
   }
   closeM('m-teacher');
   alert('✅ تم إنشاء حساب المحفظ. يمكنه الدخول الآن بالرقم المدني وكلمة المرور.');
