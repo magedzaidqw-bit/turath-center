@@ -676,7 +676,7 @@ tbody tr:hover { background:#fbfaf6; }
         <div style="text-align:center;margin:12px 0;color:var(--mid);font-size:12px">— أو أدخل بياناتك يدوياً —</div>
       </div>
       <div class="fg"><label>الرقم المدني</label><input type="text" id="lcivilid" placeholder="مثال: 290010112345" inputmode="numeric"></div>
-      <div class="fg"><label>كلمة المرور <span style="font-size:11px;color:var(--mid)">(اتركها فارغة للدخول برقمك المدني)</span></label><input type="password" id="lpass2" placeholder="اختياري — الرقم المدني افتراضياً"></div>
+      <div class="fg"><label>كلمة المرور <span style="font-size:11px;color:var(--mid)">(في أول دخول فقط اتركها فارغة)</span></label><input type="password" id="lpass2" placeholder="اختياري — الرقم المدني افتراضياً"></div>
     </div>
 
     <!-- Phone login (parent) -->
@@ -746,9 +746,9 @@ const PARENT_PREFIX = 'Tr'; // كلمة مرور حسابات أولياء ال�
 const PARENT_DOMAIN = 'parent.turath.local';
 
 let CU = null, CP = null, authMode = 'admin';
-let mustChangePass = false; // ولي أمر دخل بكلمة المرور الافتراضية
-// حساب ولي الأمر الذي يستخدمه مراجع متجر آبل: لا نلزمه بالتغيير حتى لا يتعطل دخوله
-const REVIEW_PARENT_ID = '46e8aa45-8807-4087-a0bb-9f0a3d33e0b3';
+let mustChangePass = false; // دخل بكلمة المرور الافتراضية
+// حسابا مراجع متجر آبل (ولي أمر ومحفظ): لا نلزمهما بالتغيير حتى لا يتعطل دخوله
+const REVIEW_IDS = ['46e8aa45-8807-4087-a0bb-9f0a3d33e0b3', '03e96744-49e4-4915-ba21-ab5113d2977f'];
 
 // هل هذه الكلمة هي الافتراضية لحساب ولي أمر (رقم الجوال، أو Tr + الرقم)؟
 function isDefaultParentPass(email, pass) {
@@ -756,14 +756,24 @@ function isDefaultParentPass(email, pass) {
   return domain === PHONE_DOMAIN && (pass === phone || String(pass).toLowerCase() === (PARENT_PREFIX + phone).toLowerCase());
 }
 
-// شاشة إلزامية: لا يدخل ولي الأمر البرنامج قبل اختيار كلمة مرور جديدة
+// الموظف: هل كلمة المرور هي رقمه المدني؟
+function isDefaultStaffPass(email, pass) {
+  const [civil, domain] = String(email || '').split('@');
+  return domain === CIVIL_DOMAIN && pass === civil;
+}
+function isDefaultPass(email, pass) { return isDefaultParentPass(email, pass) || isDefaultStaffPass(email, pass); }
+function isParentEmail(email) { return String(email || '').endsWith('@' + PHONE_DOMAIN); }
+
+// شاشة إلزامية: لا يدخل المستخدم البرنامج قبل اختيار كلمة مرور جديدة
 function showForcePass() {
   document.getElementById('force-pass')?.remove();
   const ov = document.createElement('div');
   ov.id = 'force-pass';
   ov.style.cssText = 'position:fixed;inset:0;background:#0d2818;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;direction:rtl';
   ov.innerHTML = `<div class="modal" style="margin:auto"><div class="mh"><h3>🔑 اختر كلمة مرور جديدة</h3></div><div class="mb">
-    <p style="font-size:13px;line-height:1.8;margin-bottom:12px">حفاظاً على بيانات ابنكم، غيّروا كلمة المرور الأولى قبل الدخول. احفظوها، وستدخلون بها مع رقم الجوال في المرات القادمة.</p>
+    <p style="font-size:13px;line-height:1.8;margin-bottom:12px">${isParentEmail(CU?.email)
+      ? 'حفاظاً على بيانات ابنكم، غيّروا كلمة المرور الأولى قبل الدخول. احفظوها، وستدخلون بها مع رقم الجوال في المرات القادمة.'
+      : 'الشيخ الفاضل، حفاظاً على بيانات الطلاب غيّر كلمة المرور قبل الدخول، فالرقم المدني لا يصلح كلمة مرور. احفظ الكلمة الجديدة، وستدخل بها مع رقمك المدني في المرات القادمة.'}</p>
     <div id="fp-alert"></div>
     <div class="fg"><label>كلمة المرور الجديدة (6 خانات على الأقل)</label><input type="password" id="fp-pass" autocomplete="new-password"></div>
     <div class="fg"><label>تأكيد كلمة المرور</label><input type="password" id="fp-pass2" autocomplete="new-password"></div>
@@ -777,11 +787,13 @@ function showForcePass() {
   document.getElementById('fp-out').onclick = async () => { try { await sb.auth.signOut({ scope: 'local' }); } catch (e) {} location.reload(); };
 }
 
-// رسالة سبب رفض كلمة مرور ولي أمر، أو '' إن كانت مقبولة
-function parentPassProblem(p) {
-  const phone = String(CU?.email || '').split('@')[0];
+// رسالة سبب رفض كلمة المرور الجديدة، أو '' إن كانت مقبولة
+function passProblem(p) {
+  const id = String(CU?.email || '').split('@')[0]; // رقم الجوال لولي الأمر، والرقم المدني للموظف
+  const western = p.replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660));
   if (p.length < 6) return 'كلمة المرور 6 خانات على الأقل';
-  if (isDefaultParentPass(CU?.email, p) || (phone && p.includes(phone))) return 'لا تستخدم رقم الجوال في كلمة المرور';
+  if (/^\d{6,}$/.test(id) && western.includes(id)) return isParentEmail(CU?.email) ? 'لا تستخدم رقم الجوال في كلمة المرور' : 'لا تستخدم الرقم المدني في كلمة المرور';
+  if (isDefaultPass(CU?.email, p)) return 'اختر كلمة مرور مختلفة عن الأولى';
   return '';
 }
 
@@ -793,7 +805,7 @@ function passErrorText(error) {
 
 async function saveForcedPass() {
   const p1 = document.getElementById('fp-pass').value, p2 = document.getElementById('fp-pass2').value;
-  const bad = parentPassProblem(p1) || (p1 !== p2 ? 'كلمتا المرور غير متطابقتين' : '');
+  const bad = passProblem(p1) || (p1 !== p2 ? 'كلمتا المرور غير متطابقتين' : '');
   if (bad) { showAlert('fp-alert', bad, 'err'); return; }
   const btn = document.getElementById('fp-save'); btn.disabled = true;
   try {
@@ -874,14 +886,14 @@ async function doLogin() {
       }
     }
     if (error) {
-      const msgMap = { teacher:'الرقم المدني غير صحيح، أو تواصل مع المدير لتفعيل حسابك', parent:'رقم الجوال أو كلمة المرور غير صحيحة' };
+      const msgMap = { teacher:'الرقم المدني أو كلمة المرور غير صحيحة. إن نسيتها فتواصل مع المدير', parent:'رقم الجوال أو كلمة المرور غير صحيحة' };
       showAlert('auth-alert', msgMap[authMode] || ('خطأ: ' + error.message), 'err');
       btn.disabled = false; btn.textContent = 'دخول';
       return;
     }
     CU = data.user;
-    mustChangePass = isDefaultParentPass(CU.email, usedPass);
-    if (mustChangePass && CU.id !== REVIEW_PARENT_ID) {
+    mustChangePass = isDefaultPass(CU.email, usedPass);
+    if (mustChangePass && !REVIEW_IDS.includes(CU.id)) {
       // نحفظ العلامة في الحساب حتى لا يتجاوز الشاشة بتحديث الصفحة
       try { const r = await sb.auth.updateUser({ data: { must_change_pass: true } }); if (r.data?.user) CU = r.data.user; } catch (e) {}
     }
@@ -903,7 +915,7 @@ async function loadProfile() {
     return;
   }
   CP = data;
-  if (CP.role === 'parent' && CU.id !== REVIEW_PARENT_ID && (mustChangePass || CU.user_metadata?.must_change_pass)) { showForcePass(); return; }
+  if (!REVIEW_IDS.includes(CU.id) && (mustChangePass || CU.user_metadata?.must_change_pass)) { showForcePass(); return; }
   initApp();
 }
 
@@ -2474,7 +2486,7 @@ async function loadTeachers() {
     const photo = `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
     rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td>${photo}</td><td><strong>${esc(t.full_name)}</strong></td><td>${esc(t.civil_id)||'—'}</td><td>${esc(t.phone)||'—'}</td><td><span class="badge be">حساب نشط</span></td>
       <td>${avg!==null?`<div style="display:flex;align-items:center;gap:6px"><strong style="min-width:45px;font-size:12px">${avg}/60</strong><div style="flex:1;background:#eee;border-radius:4px;height:6px;max-width:80px"><div style="background:#1d6b3a;border-radius:4px;height:6px;width:${Math.round(avg/60*100)}%"></div></div></div>`:'لم يُقيَّم'}</td>
-      <td><button class="btn btn-gold btn-sm" onclick="openEvalFor('${t.id}')">تقييم</button> <button class="btn btn-o btn-sm" onclick="editProfile('${t.id}','${escJs(t.full_name)}','${escJs(t.phone||'')}','teacher')">✏️</button> <button class="btn btn-r btn-sm" onclick="delTeacher('${t.id}')">حذف</button></td></tr>`;
+      <td><button class="btn btn-gold btn-sm" onclick="openEvalFor('${t.id}')">تقييم</button> <button class="btn btn-o btn-sm" onclick="editProfile('${t.id}','${escJs(t.full_name)}','${escJs(t.phone||'')}','teacher')">✏️</button> ${staffResetBtn(t.id)} <button class="btn btn-r btn-sm" onclick="delTeacher('${t.id}')">حذف</button></td></tr>`;
   });
 
   // Second: teachers from circles who don't have profiles yet
@@ -2506,7 +2518,7 @@ async function loadTeachers() {
           <div class="mobile-card-actions">
             <button class="btn btn-gold btn-sm" onclick="openEvalFor('${r.id}')">تقييم</button>
             <button class="btn btn-o btn-sm" onclick="editProfile('${r.id}','${escJs(r.full_name)}','${escJs(r.phone||'')}','teacher')">✏️</button>
-            <button class="btn btn-r btn-sm" onclick="delTeacher('${r.id}')">حذف</button>
+            ${staffResetBtn(r.id)} <button class="btn btn-r btn-sm" onclick="delTeacher('${r.id}')">حذف</button>
           </div>
         </div>`).join('') + circleNames.filter(n=>!profileIds.has(n)).map(name => `
         <div class="mobile-card">
@@ -2559,7 +2571,7 @@ async function loadSupervisors() {
   const { data: links } = await sb.from('supervisor_circles').select('supervisor_id,circles(name)');
   const circlesBySup = {}; links?.forEach(l=>{ if(!circlesBySup[l.supervisor_id]) circlesBySup[l.supervisor_id]=[]; circlesBySup[l.supervisor_id].push(l.circles?.name); });
   const b = document.getElementById('supervisors-body');
-  b.innerHTML = data?.length ? data.map((s,i)=>`<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${esc(s.full_name)}</strong></td><td>${esc(s.civil_id)||'—'}</td><td>${esc(s.phone)||'—'}</td><td>${(circlesBySup[s.id]||[]).length ? (circlesBySup[s.id]||[]).map(esc).join('<br>') : '—'}</td><td><button class="btn btn-o btn-sm" onclick="editProfile('${s.id}','${escJs(s.full_name)}','${escJs(s.phone||'')}','supervisor')">✏️</button> <button class="btn btn-g btn-sm" onclick="editSupCircles('${s.id}','${escJs(s.full_name)}')">🔗 حلقاته</button> <button class="btn btn-r btn-sm" onclick="delSupervisor('${s.id}')">حذف</button></td></tr>`).join('') : emptyRow(6,'لا يوجد مشرفون بعد');
+  b.innerHTML = data?.length ? data.map((s,i)=>`<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${esc(s.full_name)}</strong></td><td>${esc(s.civil_id)||'—'}</td><td>${esc(s.phone)||'—'}</td><td>${(circlesBySup[s.id]||[]).length ? (circlesBySup[s.id]||[]).map(esc).join('<br>') : '—'}</td><td><button class="btn btn-o btn-sm" onclick="editProfile('${s.id}','${escJs(s.full_name)}','${escJs(s.phone||'')}','supervisor')">✏️</button> <button class="btn btn-g btn-sm" onclick="editSupCircles('${s.id}','${escJs(s.full_name)}')">🔗 حلقاته</button> ${staffResetBtn(s.id)} <button class="btn btn-r btn-sm" onclick="delSupervisor('${s.id}')">حذف</button></td></tr>`).join('') : emptyRow(6,'لا يوجد مشرفون بعد');
 }
 async function saveSupervisor() {
   const name=v('sv-name'), civilId=v('sv-civilid'), pass=v('sv-pass'), phone=v('sv-phone');
@@ -2574,6 +2586,27 @@ async function saveSupervisor() {
   closeM('m-supervisor');
   alert('✅ تم إنشاء حساب المشرف.');
   setTimeout(loadSupervisors, 500);
+}
+// للمدير: محفظ أو مشرف نسي كلمة مروره. تعود إلى الرقم المدني، ويُلزم بتغييرها عند دخوله
+function staffResetBtn(id) {
+  return CP.role === 'admin' && !REVIEW_IDS.includes(id) ? `<button class="btn btn-o btn-sm" title="إعادة كلمة المرور" onclick="resetStaffPass('${id}', this)">🔑</button>` : '';
+}
+async function resetStaffPass(id, btn) {
+  if (CP.role !== 'admin') return;
+  const { data: p, error: pErr } = await sb.from('profiles').select('full_name,civil_id,role').eq('id', id).maybeSingle();
+  if (pErr || !p || !['teacher','supervisor'].includes(p.role)) { alert('⚠️ تعذر قراءة بيانات الحساب'); return; }
+  const civil = String(p.civil_id || '').replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, '');
+  if (civil.length < 6) { alert('⚠️ الرقم المدني غير مسجّل لهذا الحساب'); return; }
+  if (!confirm(`إعادة كلمة مرور «${p.full_name}» إلى رقمه المدني؟\nسيُطلب منه اختيار كلمة جديدة عند دخوله.`)) return;
+  btn.disabled = true;
+  try {
+    const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: id, new_password: civil } });
+    let msg = data?.error || error?.message || '';
+    if (error) { try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch (e) {} }
+    if (msg) alert('❌ لم تتم الإعادة: ' + (/weak|easy to guess/i.test(msg) ? 'النظام يرفض هذه الكلمة لأنها سهلة التخمين' : msg));
+    else alert('✅ تمت الإعادة. يدخل برقمه المدني، ثم يختار كلمة جديدة.');
+  } catch (e) { alert('❌ خطأ في الاتصال'); }
+  btn.disabled = false;
 }
 async function delSupervisor(id) { if(!confirm('حذف هذا المشرف؟'))return; await sb.from('profiles').delete().eq('id',id); loadSupervisors(); }
 
@@ -5680,7 +5713,7 @@ async function changePassword() {
   if (!p1) { showAlert('pass-alert','أدخل كلمة المرور الجديدة','err'); return; }
   if (p1.length < 6) { showAlert('pass-alert','كلمة المرور 6 أحرف على الأقل','err'); return; }
   if (p1 !== p2) { showAlert('pass-alert','كلمتا المرور غير متطابقتان','err'); return; }
-  if (CP.role === 'parent' && parentPassProblem(p1)) { showAlert('pass-alert', parentPassProblem(p1), 'err'); return; }
+  if (passProblem(p1)) { showAlert('pass-alert', passProblem(p1), 'err'); return; }
   const { error } = await sb.auth.updateUser({ password: p1, data: { must_change_pass: false } });
   if (error) { showAlert('pass-alert', passErrorText(error), 'err'); return; }
   showAlert('pass-alert','✅ تم تغيير كلمة المرور بنجاح','ok');
