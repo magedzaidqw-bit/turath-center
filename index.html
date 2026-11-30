@@ -2446,15 +2446,20 @@ async function loadTeachers() {
     if (cardsEl) cardsEl.style.display = 'none';
   }
 }
+// إنشاء الحسابات يتم في الخادم (دالة create-account) ولا يمس جلسة المستخدم الحالي
+async function createAccount(body) {
+  const { data, error } = await sb.functions.invoke('create-account', { body });
+  if (!error) return data;
+  let msg = 'تعذر الاتصال بالخادم، حاول مرة أخرى';
+  const status = error.context?.status;
+  try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch (e) {}
+  return { error: msg, rateLimited: status === 429 };
+}
 async function saveTeacher() {
   const name=v('t-name'), civilId=v('t-civilid'), pass=v('t-pass'), phone=v('t-phone');
   if(!name||!civilId||!pass){ alert('أكمل البيانات المطلوبة (الاسم، الرقم المدني، كلمة المرور)'); return; }
-  const email = civilId + '@' + CIVIL_DOMAIN;
-  const { data: authData, error } = await sb.auth.signUp({ email, password: pass });
-  if (error) { alert('خطأ: ' + error.message); return; }
-  if (authData.user) {
-    await sb.from('profiles').insert({ id: authData.user.id, full_name: name, role:'teacher', civil_id: civilId, phone });
-  }
+  const r = await createAccount({ role: 'teacher', full_name: name, civil_id: civilId, password: pass, phone });
+  if (r.error) { alert('خطأ: ' + r.error); return; }
   closeM('m-teacher');
   alert('✅ تم إنشاء حساب المحفظ. يمكنه الدخول الآن بالرقم المدني وكلمة المرور.');
   setTimeout(loadTeachers, 500);
@@ -2485,14 +2490,11 @@ async function saveSupervisor() {
   const name=v('sv-name'), civilId=v('sv-civilid'), pass=v('sv-pass'), phone=v('sv-phone');
   const circleIds = Array.from(document.getElementById('sv-circles').selectedOptions).map(o=>o.value);
   if(!name||!civilId||!pass){ alert('أكمل البيانات المطلوبة'); return; }
-  const email = civilId + '@' + CIVIL_DOMAIN;
-  const { data: authData, error } = await sb.auth.signUp({ email, password: pass });
-  if (error) { alert('خطأ: ' + error.message); return; }
-  if (authData.user) {
-    await sb.from('profiles').insert({ id: authData.user.id, full_name: name, role:'supervisor', civil_id: civilId, phone });
-    if (circleIds.length) {
-      await sb.from('supervisor_circles').insert(circleIds.map(cid=>({ supervisor_id: authData.user.id, circle_id: cid })));
-    }
+  const r = await createAccount({ role: 'supervisor', full_name: name, civil_id: civilId, password: pass, phone });
+  if (r.error) { alert('خطأ: ' + r.error); return; }
+  if (circleIds.length) {
+    const { error: cErr } = await sb.from('supervisor_circles').insert(circleIds.map(cid=>({ supervisor_id: r.id, circle_id: cid })));
+    if (cErr) alert('⚠️ أُنشئ الحساب لكن تعذر ربط الحلقات: ' + cErr.message);
   }
   closeM('m-supervisor');
   alert('✅ تم إنشاء حساب المشرف.');
@@ -3000,33 +3002,9 @@ function resetStudentForm() {
   ['s-parent-name','s-parent-civilid','s-area','s-parent-relation'].forEach(id => { const el=document.getElementById(id); if(el) el.value=''; });
   openM('m-student');
 }
-// ===== حساب ولي الأمر: يُنشأ بعميل منفصل حتى لا تُستبدل جلسة المحفظ/المدير الحالية =====
+// ===== حساب ولي الأمر =====
 async function ensureParentAccount(phone, pass, name, studentName) {
-  // 1) هل لولي الأمر حساب وملف موجود؟
-  try {
-    const { data: pid } = await sb.rpc('parent_id_by_phone', { p: phone });
-    if (pid) return { id: pid };
-  } catch(e) {}
-  // 2) إنشاء الحساب بعميل معزول (لا يمس جلسة المستخدم الحالي)
-  const iso = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'iso-parent-' + Date.now() } });
-  const email = phone + '@' + PHONE_DOMAIN;
-  const pw = pass || (PARENT_PREFIX + phone);
-  let uid = null;
-  const { data: su, error: suErr } = await iso.auth.signUp({ email, password: pw });
-  if (!suErr && su?.user && su.user.identities && su.user.identities.length) uid = su.user.id;
-  if (suErr && (suErr.status === 429 || /rate limit/i.test(suErr.message || ''))) return { error: 'تجاوز حد الطلبات المؤقت', rateLimited: true };
-  if (suErr && /weak|easy to guess|known/i.test(suErr.message || '')) return { error: 'كلمة المرور الافتراضية (رقم الجوال) مرفوضة لأنها ضعيفة. اكتب كلمة مرور أخرى في خانة «كلمة مرور ولي الأمر» (مثل رقم الجوال مع حروف) ثم احفظ من جديد.' };
-  if (!uid) {
-    // الحساب موجود بلا ملف (حالة قديمة): نحاول الدخول به لإكمال الملف
-    let { data: si, error: siErr } = await iso.auth.signInWithPassword({ email, password: pw });
-    if ((siErr || !si?.user) && !pass) { const r2 = await iso.auth.signInWithPassword({ email, password: phone }); si = r2.data; siErr = r2.error; }
-    if (siErr && (siErr.status === 429 || /rate limit/i.test(siErr.message || ''))) return { error: 'تجاوز حد الطلبات المؤقت', rateLimited: true };
-    if (siErr || !si?.user) return { error: 'يوجد حساب بهذا الرقم بكلمة مرور مختلفة. اطلب من المدير ربطه.' };
-    uid = si.user.id;
-  }
-  const { error: pe } = await iso.from('profiles').insert({ id: uid, full_name: name || ('ولي أمر ' + studentName), role: 'parent', phone });
-  if (pe && !/duplicate|already/i.test(pe.message || '')) return { error: 'تعذر إنشاء ملف ولي الأمر: ' + pe.message };
-  return { id: uid };
+  return await createAccount({ role: 'parent', phone, password: pass || '', full_name: name || ('ولي أمر ' + studentName) });
 }
 
 // ===== إنشاء حسابات أولياء الأمور دفعة واحدة (للمدير) =====
