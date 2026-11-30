@@ -94,6 +94,11 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: created, error: cErr } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+    if (cErr && ((cErr as any).code === "weak_password" || /weak|easy to guess/i.test(cErr.message || ""))) {
+      return fail(400, role === "parent" && !body.password
+        ? "كلمة المرور التلقائية مرفوضة لأنها ضعيفة. اكتب كلمة مرور خاصة لولي الأمر ثم احفظ."
+        : "كلمة المرور ضعيفة وسهلة التخمين. اكتب كلمة مرور أقوى.");
+    }
     if (cErr || !created?.user) return fail(400, cErr?.message || "تعذر إنشاء الحساب");
 
     const { error: insErr } = await db.from("profiles").insert({ id: created.user.id, ...profile });

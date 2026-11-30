@@ -828,11 +828,16 @@ async function doLogin() {
 }
 
 async function loadProfile() {
-  const { data } = await sb.from('profiles').select('*').eq('id', CU.id).single();
-  if (!data) {
-    const { data: np } = await sb.from('profiles').insert({ id: CU.id, full_name: CU.email.split('@')[0], role:'admin' }).select().single();
-    CP = np;
-  } else { CP = data; }
+  const { data, error } = await sb.from('profiles').select('*').eq('id', CU.id).maybeSingle();
+  if (error || !data) {
+    // لا ننشئ ملفاً من المتصفح أبداً. إن كان الحساب بلا ملف نخرجه برسالة واضحة
+    if (!error) { try { await sb.auth.signOut({ scope: 'local' }); } catch (e) {} CU = null; }
+    showAlert('auth-alert', error ? 'تعذر تحميل بيانات حسابك. تحقق من الاتصال وحاول مرة أخرى' : 'هذا الحساب غير مكتمل. تواصل مع إدارة المركز', 'err');
+    const b = document.getElementById('lbtn'); if (b) { b.disabled = false; b.textContent = 'دخول'; }
+    ['biometric-login-btn','biometric-admin-login-btn'].forEach(id => { const x = document.getElementById(id); if (x && x.disabled) { x.disabled = false; x.innerHTML = '<span style="font-size:22px">👆</span> دخول بالبصمة'; } });
+    return;
+  }
+  CP = data;
   initApp();
 }
 
@@ -1049,7 +1054,10 @@ if ('serviceWorker' in navigator) {
 let attData = {};
 const today = () => ymdLocal(new Date());
 function v(id){ return document.getElementById(id)?.value || ''; }
-function esc(s){ return (s||'').toString(); }
+// للنص المعروض داخل HTML
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+// لقيمة تمرَّر بين علامتي ' ' داخل onclick="..."
+function escJs(s){ return String(s ?? '').replace(/[\\'"&<>\r\n\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0')); }
 
 // ===== مؤشر التحميل =====
 function showLoading(containerId) {
@@ -2329,7 +2337,7 @@ async function loadCircles() {
     <td>${c.location||'—'}</td>
     <td><span class="badge be">${cnt[c.id]||0} طالب</span></td>
     <td>
-      <button class="btn btn-o btn-sm" onclick="editCircle('${c.id}','${esc(c.name)}','${c.teacher_id||''}','${esc(c.schedule||'')}','${esc(c.location||'')}','${c.co_teacher_id||''}','${c.is_official === false ? '0' : '1'}')">✏️</button>
+      <button class="btn btn-o btn-sm" onclick="editCircle('${c.id}','${escJs(c.name)}','${c.teacher_id||''}','${escJs(c.schedule||'')}','${escJs(c.location||'')}','${c.co_teacher_id||''}','${c.is_official === false ? '0' : '1'}')">✏️</button>
       <button class="btn btn-r btn-sm" onclick="delCircle('${c.id}')">حذف</button>
     </td></tr>`).join('') : emptyRow(7,'لا توجد حلقات — تأكد من الاتصال بقاعدة البيانات');
 }
@@ -2399,7 +2407,7 @@ async function loadTeachers() {
     const photo = `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
     rows += `<tr><td style="color:var(--mid);font-weight:700">${rowNum++}</td><td>${photo}</td><td><strong>${t.full_name}</strong></td><td>${t.civil_id||'—'}</td><td>${t.phone||'—'}</td><td><span class="badge be">حساب نشط</span></td>
       <td>${avg!==null?`<div style="display:flex;align-items:center;gap:6px"><strong style="min-width:45px;font-size:12px">${avg}/60</strong><div style="flex:1;background:#eee;border-radius:4px;height:6px;max-width:80px"><div style="background:#1d6b3a;border-radius:4px;height:6px;width:${Math.round(avg/60*100)}%"></div></div></div>`:'لم يُقيَّم'}</td>
-      <td><button class="btn btn-gold btn-sm" onclick="openEvalFor('${t.id}')">تقييم</button> <button class="btn btn-o btn-sm" onclick="editProfile('${t.id}','${esc(t.full_name)}','${esc(t.phone||'')}','teacher')">✏️</button> <button class="btn btn-r btn-sm" onclick="delTeacher('${t.id}')">حذف</button></td></tr>`;
+      <td><button class="btn btn-gold btn-sm" onclick="openEvalFor('${t.id}')">تقييم</button> <button class="btn btn-o btn-sm" onclick="editProfile('${t.id}','${escJs(t.full_name)}','${escJs(t.phone||'')}','teacher')">✏️</button> <button class="btn btn-r btn-sm" onclick="delTeacher('${t.id}')">حذف</button></td></tr>`;
   });
 
   // Second: teachers from circles who don't have profiles yet
@@ -2430,7 +2438,7 @@ async function loadTeachers() {
           <div class="mobile-card-row"><span>متوسط التقييم</span><span>${r._avg!==null?r._avg+'/60':'لم يُقيَّم'}</span></div>
           <div class="mobile-card-actions">
             <button class="btn btn-gold btn-sm" onclick="openEvalFor('${r.id}')">تقييم</button>
-            <button class="btn btn-o btn-sm" onclick="editProfile('${r.id}','${esc(r.full_name)}','${esc(r.phone||'')}','teacher')">✏️</button>
+            <button class="btn btn-o btn-sm" onclick="editProfile('${r.id}','${escJs(r.full_name)}','${escJs(r.phone||'')}','teacher')">✏️</button>
             <button class="btn btn-r btn-sm" onclick="delTeacher('${r.id}')">حذف</button>
           </div>
         </div>`).join('') + circleNames.filter(n=>!profileIds.has(n)).map(name => `
@@ -2484,7 +2492,7 @@ async function loadSupervisors() {
   const { data: links } = await sb.from('supervisor_circles').select('supervisor_id,circles(name)');
   const circlesBySup = {}; links?.forEach(l=>{ if(!circlesBySup[l.supervisor_id]) circlesBySup[l.supervisor_id]=[]; circlesBySup[l.supervisor_id].push(l.circles?.name); });
   const b = document.getElementById('supervisors-body');
-  b.innerHTML = data?.length ? data.map((s,i)=>`<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${s.full_name}</strong></td><td>${s.civil_id||'—'}</td><td>${s.phone||'—'}</td><td>${(circlesBySup[s.id]||[]).length ? (circlesBySup[s.id]||[]).join('<br>') : '—'}</td><td><button class="btn btn-o btn-sm" onclick="editProfile('${s.id}','${esc(s.full_name)}','${esc(s.phone||'')}','supervisor')">✏️</button> <button class="btn btn-g btn-sm" onclick="editSupCircles('${s.id}','${esc(s.full_name)}')">🔗 حلقاته</button> <button class="btn btn-r btn-sm" onclick="delSupervisor('${s.id}')">حذف</button></td></tr>`).join('') : emptyRow(6,'لا يوجد مشرفون بعد');
+  b.innerHTML = data?.length ? data.map((s,i)=>`<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${s.full_name}</strong></td><td>${s.civil_id||'—'}</td><td>${s.phone||'—'}</td><td>${(circlesBySup[s.id]||[]).length ? (circlesBySup[s.id]||[]).join('<br>') : '—'}</td><td><button class="btn btn-o btn-sm" onclick="editProfile('${s.id}','${escJs(s.full_name)}','${escJs(s.phone||'')}','supervisor')">✏️</button> <button class="btn btn-g btn-sm" onclick="editSupCircles('${s.id}','${escJs(s.full_name)}')">🔗 حلقاته</button> <button class="btn btn-r btn-sm" onclick="delSupervisor('${s.id}')">حذف</button></td></tr>`).join('') : emptyRow(6,'لا يوجد مشرفون بعد');
 }
 async function saveSupervisor() {
   const name=v('sv-name'), civilId=v('sv-civilid'), pass=v('sv-pass'), phone=v('sv-phone');
@@ -2850,7 +2858,7 @@ async function loadStudents() {
           <div class="mobile-card-row"><span>المحفظ</span><span>${s.circles?.teacher_name||'—'}</span></div>
           <div class="mobile-card-row"><span>النقاط</span><span>⭐ ${s.total_points||0}</span></div>
           <div class="mobile-card-actions">
-            <button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})">🏅 بطاقة الإنجاز</button>
+            <button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${escJs(s.full_name)}',${s.total_points||0})">🏅 بطاقة الإنجاز</button>
             <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button>
             <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button>
             <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button>
@@ -2869,7 +2877,7 @@ async function loadStudents() {
     b.innerHTML = data?.length ? data.map((s,i)=>{
       const parentBadge = s.parent_id ? `<span title="مرتبط بولي أمر" style="color:#1d6b3a;font-size:16px">👨‍👦</span>` : `<span title="لا يوجد حساب ولي أمر" style="color:var(--gray2);font-size:16px">👤</span>`;
       return `<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${s.full_name}</strong></td><td>${s.circles?.name||'—'}</td><td>${s.circles?.teacher_name||'—'}</td><td>${s.civil_id||'—'}</td><td><span class="pts">⭐ ${s.total_points||0}</span></td>
-        <td style="white-space:nowrap"><button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
+        <td style="white-space:nowrap"><button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${escJs(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
     }).join('') : emptyRow(7,'لا يوجد طلاب بعد');
   }
 }
@@ -5302,8 +5310,8 @@ async function loadEvals() {
     <td><strong style="color:${evColor(e.total_score,e.eval_date)}">${e.total_score}/${evMax(e.eval_date)}</strong></td>
     <td style="white-space:nowrap">
       <button class="btn btn-g btn-sm" onclick="printEvalCard('${e.id}')">🖨️ بطاقة</button>
-      <button class="btn btn-gold btn-sm" onclick="sendWA('${esc(e.teacher?.full_name||'')}','${e.total_score}','${e.eval_date}','${esc(e.notes||'')}')">📱</button>
-      <button class="btn btn-o btn-sm" onclick="editEval('${e.id}','${e.teacher_id}','${e.eval_date}',${e.memorization_plan||5},${e.review_plan||5},${e.circle_record||5},${e.student_errors||5},${e.circle_appearance||5},${e.parent_communication||5},'${esc(e.notes||'')}',${e.visits||1},${e.value_engagement||5},${e.heroes_motivation||5})">✏️</button>
+      <button class="btn btn-gold btn-sm" onclick="sendWA('${escJs(e.teacher?.full_name||'')}','${e.total_score}','${e.eval_date}','${escJs(e.notes||'')}')">📱</button>
+      <button class="btn btn-o btn-sm" onclick="editEval('${e.id}','${e.teacher_id}','${e.eval_date}',${e.memorization_plan||5},${e.review_plan||5},${e.circle_record||5},${e.student_errors||5},${e.circle_appearance||5},${e.parent_communication||5},'${escJs(e.notes||'')}',${e.visits||1},${e.value_engagement||5},${e.heroes_motivation||5})">✏️</button>
       <button class="btn btn-r btn-sm" onclick="delEval('${e.id}')">حذف</button>
     </td></tr>`).join('') : emptyRow(13,'لا توجد تقييمات');
 }
@@ -5979,7 +5987,7 @@ async function loadParent() {
 
     <!-- أزرار ولي الأمر -->
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
-      <button onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})"
+      <button onclick="openAchievementModal('${s.id}','${escJs(s.full_name)}',${s.total_points||0})"
         style="padding:14px;background:linear-gradient(135deg,var(--gd),#1f5c38);color:white;border:none;border-radius:14px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
         🏅 بطاقة الإنجاز
       </button>
@@ -6511,7 +6519,7 @@ async function loadDonors() {
       <td>${d.phone||'—'}</td>
       <td><span style="font-size:12px">${circleNames}</span></td>
       <td>
-        <button class="btn btn-g btn-sm" onclick="showDonorReport('${d.id}','${esc(d.full_name)}','${d.phone||''}')">📋 تقرير</button>
+        <button class="btn btn-g btn-sm" onclick="showDonorReport('${d.id}','${escJs(d.full_name)}','${d.phone||''}')">📋 تقرير</button>
         <button class="btn btn-o btn-sm" onclick="editDonor('${d.id}')">✏️</button>
         <button class="btn btn-r btn-sm" onclick="delDonor('${d.id}')">حذف</button>
       </td></tr>`;
