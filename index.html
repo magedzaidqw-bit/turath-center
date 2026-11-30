@@ -1702,7 +1702,6 @@ function buildModals() {
   <div class="mb">
     <div style="display:flex; gap:14px; margin-bottom:18px">
       <label class="photo-up" id="s-photo-up"><input type="file" id="s-photo" accept="image/*" onchange="previewPhoto('s-photo','s-photo-up')">📷<br><span style="font-size:9px">صورة الطالب</span></label>
-      <label class="photo-up" id="s-civilphoto-up"><input type="file" id="s-civilphoto" accept="image/*" onchange="previewPhoto('s-civilphoto','s-civilphoto-up')">🪪<br><span style="font-size:9px">البطاقة المدنية</span></label>
     </div>
     <div class="fg"><label>اسم الطالب</label><input type="text" id="s-name"></div>
     <div class="fg"><label>الحلقة</label><select id="s-circle"><option value="">اختر</option></select></div>
@@ -2156,27 +2155,11 @@ async function uploadPhoto(inputId, bucket) {
   const { data, error } = await sb.storage.from(bucket).upload(fileName, file);
   if (error) {
     console.error(error);
-    showGlobalError('تعذر رفع الملف (' + (inputId==='s-civilphoto' ? 'البطاقة المدنية' : 'الصورة') + '): ' + (error.message || 'خطأ غير معروف') + ' — تحقق من صلاحيات مساحة التخزين (Storage) في Supabase.');
+    showGlobalError('تعذر رفع الملف (' + (inputId==='t-civilphoto' ? 'البطاقة المدنية' : 'الصورة') + '): ' + (error.message || 'خطأ غير معروف') + ' — تحقق من صلاحيات مساحة التخزين (Storage) في Supabase.');
     return null;
   }
   const { data: urlData } = sb.storage.from(bucket).getPublicUrl(fileName);
   return urlData.publicUrl;
-}
-
-async function deleteStudentCivilId(studentId, photoUrl) {
-  if (!confirm('حذف البطاقة المدنية لهذا الطالب؟')) return;
-  // نحذف الملف الفعلي من مساحة التخزين أيضًا، وليس فقط الرابط من قاعدة البيانات
-  try {
-    const fileName = photoUrl.split('/').pop().split('?')[0];
-    if (fileName) await sb.storage.from('civil-ids').remove([fileName]);
-  } catch (e) { console.error('تعذر حذف الملف من التخزين:', e); }
-
-  const { error } = await sb.from('students').update({ civil_id_photo: null }).eq('id', studentId);
-  if (error) {
-    showGlobalError('تعذر حذف البطاقة المدنية: ' + (error.message || 'خطأ غير معروف'));
-    return;
-  }
-  loadStudents();
 }
 
 async function populateModals(id) {
@@ -2887,7 +2870,6 @@ async function loadStudents() {
           <div class="mobile-card-row"><span>المحفظ</span><span>${s.circles?.teacher_name||'—'}</span></div>
           <div class="mobile-card-row"><span>النقاط</span><span>⭐ ${s.total_points||0}</span></div>
           <div class="mobile-card-actions">
-            ${s.civil_id_photo ? `<button class="btn btn-sm" style="background:#e0eefb;color:#14568f;border:1px solid #b8d4f0;font-weight:700" onclick="openPrivatePhoto('${s.civil_id_photo}')">🪪 عرض البطاقة</button><button class="btn btn-sm" style="background:#fbe4e4;color:#a3262b;border:1px solid #f0c4c4" onclick="deleteStudentCivilId('${s.id}','${s.civil_id_photo}')">🗑️</button>` : ''}
             <button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})">🏅 بطاقة الإنجاز</button>
             <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button>
             <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button>
@@ -2907,11 +2889,8 @@ async function loadStudents() {
     b.innerHTML = data?.length ? data.map((s,i)=>{
       const photo = s.photo ? `<img src="${s.photo}" class="avatar-sm">` : `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
       const parentBadge = s.parent_id ? `<span title="مرتبط بولي أمر" style="color:#1d6b3a;font-size:16px">👨‍👦</span>` : `<span title="لا يوجد حساب ولي أمر" style="color:var(--gray2);font-size:16px">👤</span>`;
-      const civilBtn = s.civil_id_photo
-        ? `<button class="btn btn-sm" style="background:#e0eefb;color:#14568f;border:1px solid #b8d4f0;font-weight:700" onclick="openPrivatePhoto('${s.civil_id_photo}')" title="عرض البطاقة المدنية">🪪 عرض</button> <button class="btn btn-sm" style="background:#fbe4e4;color:#a3262b;border:1px solid #f0c4c4" onclick="deleteStudentCivilId('${s.id}','${s.civil_id_photo}')" title="حذف البطاقة المدنية">🗑️</button>`
-        : `<span title="لا توجد بطاقة مدنية مرفوعة" style="color:var(--gray2);font-size:13px">🪪✕</span>`;
       return `<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td>${photo}</td><td><strong>${s.full_name}</strong></td><td>${s.circles?.name||'—'}</td><td>${s.circles?.teacher_name||'—'}</td><td>${s.civil_id||'—'}</td><td><span class="pts">⭐ ${s.total_points||0}</span></td>
-        <td style="white-space:nowrap">${civilBtn} <button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
+        <td style="white-space:nowrap"><button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
     }).join('') : emptyRow(8,'لا يوجد طلاب بعد');
   }
 }
@@ -3147,7 +3126,6 @@ async function saveStudent() {
       if (!confirmClear) return;
     }
     const photoUrl = await uploadPhoto('s-photo','student-photos');
-    const civilPhotoUrl = await uploadPhoto('s-civilphoto','civil-ids');
     const updates = { 
       full_name:name, circle_id: circle||null, civil_id: civilId, birth_date: birth||null, birth_year: birth ? parseInt(birth.slice(0,4)) : null,
       school_level: schoolLevel||null, school_type: schoolType||null, area: area||null,
@@ -3156,7 +3134,6 @@ async function saveStudent() {
       parent_phone: parentPhone||null
     };
     if (photoUrl) updates.photo = photoUrl;
-    if (civilPhotoUrl) updates.civil_id_photo = civilPhotoUrl;
 
     // ربط ولي الأمر: فقط إذا تغيّر الرقم أو لم يكن مرتبطاً (ولا نمسّ جلسة المستخدم الحالي)
     let parentWarn = '';
@@ -3180,7 +3157,6 @@ async function saveStudent() {
   }
 
   const photoUrl = await uploadPhoto('s-photo','student-photos');
-  const civilPhotoUrl = await uploadPhoto('s-civilphoto','civil-ids');
   let targetCircle = circle;
   if (CP.role === 'teacher' && !targetCircle) {
     // .single() كان يفشل إذا كان للمحفظ أكثر من حلقة، فيُحفظ الطالب بلا حلقة ويُرفض من الصلاحيات
@@ -3206,7 +3182,7 @@ async function saveStudent() {
 
   const { error: insErr } = await sb.from('students').insert({
     full_name:name, circle_id: targetCircle||null, civil_id: civilId, birth_date: birth||null, birth_year: birth ? parseInt(birth.slice(0,4)) : null,
-    photo: photoUrl, civil_id_photo: civilPhotoUrl, parent_id: parentId,
+    photo: photoUrl, parent_id: parentId,
     school_level: schoolLevel||null, school_type: schoolType||null, area: area||null,
     current_level: currentLevel||null, parent_name: parentName||null,
     parent_civil_id: parentCivilId||null, parent_relation: parentRelation||null,
