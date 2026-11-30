@@ -1438,7 +1438,7 @@ function buildPages() {
     </div>
     <div class="card"><div class="ch"><h3>قائمة الطلاب <span id="search-counter" style="font-size:12px;color:var(--gold);font-weight:normal;margin-right:8px"></span></h3><button class="btn btn-o btn-sm" onclick="const fc=document.getElementById('filter-circle');const fcText=fc&&fc.value?fc.options[fc.selectedIndex].text:'جميع الحلقات';printTable('قائمة الطلاب — '+fcText,'students-body-table')">🖨️ طباعة</button></div><div class="cb">
       <div id="students-mobile-cards" style="display:none"></div>
-      <div class="tw"><table id="students-body-table"><thead><tr><th>#</th><th>الصورة</th><th>الطالب</th><th>الحلقة</th><th>المحفظ</th><th>الرقم المدني</th><th>النقاط</th><th>إجراءات</th></tr></thead><tbody id="students-body"></tbody></table></div>
+      <div class="tw"><table id="students-body-table"><thead><tr><th>#</th><th>الطالب</th><th>الحلقة</th><th>المحفظ</th><th>الرقم المدني</th><th>النقاط</th><th>إجراءات</th></tr></thead><tbody id="students-body"></tbody></table></div>
     </div></div>
   </div>
 
@@ -1697,9 +1697,6 @@ function buildModals() {
 
   <div class="mo" id="m-student"><div class="modal"><div class="mh"><h3>إضافة طالب</h3><button class="mc" onclick="closeM('m-student')">✕</button></div>
   <div class="mb">
-    <div style="display:flex; gap:14px; margin-bottom:18px">
-      <label class="photo-up" id="s-photo-up"><input type="file" id="s-photo" accept="image/*" onchange="previewPhoto('s-photo','s-photo-up')">📷<br><span style="font-size:9px">صورة الطالب</span></label>
-    </div>
     <div class="fg"><label>اسم الطالب</label><input type="text" id="s-name"></div>
     <div class="fg"><label>الحلقة</label><select id="s-circle"><option value="">اختر</option></select></div>
     <div class="fgrid">
@@ -2144,21 +2141,6 @@ try {
     if (n.tagName === 'IMG') signOneImg(n); else if (n.querySelectorAll) n.querySelectorAll('img').forEach(signOneImg);
   }))).observe(document.documentElement, { childList: true, subtree: true });
 } catch (e) {}
-async function uploadPhoto(inputId, bucket) {
-  const input = document.getElementById(inputId);
-  if (!input.files || !input.files[0]) return null;
-  const file = input.files[0];
-  const fileName = `${Date.now()}_${Math.random().toString(36).slice(2)}.${file.name.split('.').pop()}`;
-  const { data, error } = await sb.storage.from(bucket).upload(fileName, file);
-  if (error) {
-    console.error(error);
-    showGlobalError('تعذر رفع الصورة: ' + (error.message || 'خطأ غير معروف') + ' — تحقق من صلاحيات مساحة التخزين (Storage) في Supabase.');
-    return null;
-  }
-  const { data: urlData } = sb.storage.from(bucket).getPublicUrl(fileName);
-  return urlData.publicUrl;
-}
-
 async function populateModals(id) {
   if (id==='m-circle') { await populateSel('c-teacher','teachers'); const ct = document.getElementById('c-coteacher'); if (ct) ct.innerHTML = '<option value="">— لا يوجد —</option>' + document.getElementById('c-teacher').innerHTML.replace('<option value="">اختر محفظاً</option>',''); }
   if (id==='m-student') {
@@ -2883,11 +2865,10 @@ async function loadStudents() {
     }
     // الجدول يُملأ دائماً (مخفياً على الجوال) ليعمل زر الطباعة والبحث على كل الأجهزة
     b.innerHTML = data?.length ? data.map((s,i)=>{
-      const photo = s.photo ? `<img src="${s.photo}" class="avatar-sm">` : `<div class="avatar-placeholder">${svgAvatar(24)}</div>`;
       const parentBadge = s.parent_id ? `<span title="مرتبط بولي أمر" style="color:#1d6b3a;font-size:16px">👨‍👦</span>` : `<span title="لا يوجد حساب ولي أمر" style="color:var(--gray2);font-size:16px">👤</span>`;
-      return `<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td>${photo}</td><td><strong>${s.full_name}</strong></td><td>${s.circles?.name||'—'}</td><td>${s.circles?.teacher_name||'—'}</td><td>${s.civil_id||'—'}</td><td><span class="pts">⭐ ${s.total_points||0}</span></td>
+      return `<tr><td style="color:var(--mid);font-weight:700">${i+1}</td><td><strong>${s.full_name}</strong></td><td>${s.circles?.name||'—'}</td><td>${s.circles?.teacher_name||'—'}</td><td>${s.civil_id||'—'}</td><td><span class="pts">⭐ ${s.total_points||0}</span></td>
         <td style="white-space:nowrap"><button class="btn btn-sm" style="background:linear-gradient(135deg,#C9A961,#1f5c38);color:white;border:none;font-weight:700" onclick="openAchievementModal('${s.id}','${esc(s.full_name)}',${s.total_points||0})" title="بطاقة الإنجاز">🏅</button> <button class="btn btn-gold btn-sm" onclick="openPts('${s.id}','${s.full_name}')">+نقاط</button> <button class="btn btn-o btn-sm" onclick="editStudent('${s.id}')">✏️</button> ${parentBadge} <button class="btn btn-r btn-sm" onclick="delStudent('${s.id}')">حذف</button></td></tr>`;
-    }).join('') : emptyRow(8,'لا يوجد طلاب بعد');
+    }).join('') : emptyRow(7,'لا يوجد طلاب بعد');
   }
 }
 // ===================== القيمة الأسبوعية =====================
@@ -3121,7 +3102,6 @@ async function saveStudent() {
       const confirmClear = confirm('⚠️ لم يتم تحديد أي حلقة لهذا الطالب! سيؤدي المتابعة إلى إزالته من حلقته الحالية بالكامل.\n\nهل تريد إزالة الطالب من حلقته فعلًا؟ (اضغط "إلغاء" ثم اختر الحلقة الصحيحة إذا كان هذا غير مقصود)');
       if (!confirmClear) return;
     }
-    const photoUrl = await uploadPhoto('s-photo','student-photos');
     const updates = { 
       full_name:name, circle_id: circle||null, civil_id: civilId, birth_date: birth||null, birth_year: birth ? parseInt(birth.slice(0,4)) : null,
       school_level: schoolLevel||null, school_type: schoolType||null, area: area||null,
@@ -3129,7 +3109,6 @@ async function saveStudent() {
       parent_civil_id: parentCivilId||null, parent_relation: parentRelation||null,
       parent_phone: parentPhone||null
     };
-    if (photoUrl) updates.photo = photoUrl;
 
     // ربط ولي الأمر: فقط إذا تغيّر الرقم أو لم يكن مرتبطاً (ولا نمسّ جلسة المستخدم الحالي)
     let parentWarn = '';
@@ -3152,7 +3131,6 @@ async function saveStudent() {
     return;
   }
 
-  const photoUrl = await uploadPhoto('s-photo','student-photos');
   let targetCircle = circle;
   if (CP.role === 'teacher' && !targetCircle) {
     // .single() كان يفشل إذا كان للمحفظ أكثر من حلقة، فيُحفظ الطالب بلا حلقة ويُرفض من الصلاحيات
@@ -3178,7 +3156,7 @@ async function saveStudent() {
 
   const { error: insErr } = await sb.from('students').insert({
     full_name:name, circle_id: targetCircle||null, civil_id: civilId, birth_date: birth||null, birth_year: birth ? parseInt(birth.slice(0,4)) : null,
-    photo: photoUrl, parent_id: parentId,
+    parent_id: parentId,
     school_level: schoolLevel||null, school_type: schoolType||null, area: area||null,
     current_level: currentLevel||null, parent_name: parentName||null,
     parent_civil_id: parentCivilId||null, parent_relation: parentRelation||null,
@@ -5708,9 +5686,7 @@ function renderTop3(container) {
   order.forEach(rankIdx => {
     const t = _top3Selected[rankIdx];
     if (!t) { html += '<div></div>'; return; }
-    const photo = t.student.photo
-      ? `<img src="${t.student.photo}" class="fr-photo">`
-      : `<div class="fr-photo fr-ph">${svgAvatar(rankIdx===0?60:44)}</div>`;
+    const photo = `<div class="fr-photo fr-ph">${svgAvatar(rankIdx===0?60:44)}</div>`;
     const usedIds = _top3Selected.filter((_,i)=>i!==rankIdx).map(x=>x?.student?.id).filter(Boolean);
     const opts = _top3AllScored.filter(s => !usedIds.includes(s.student.id))
       .map(s => `<option value="${s.student.id}" ${s.student.id===t.student.id?'selected':''}>${escapeHtml(s.student.full_name)} (${s.total.toFixed(1)})</option>`).join('');
@@ -5734,8 +5710,6 @@ function renderTop3(container) {
 async function printTop3Poster() {
   const picks = _top3Selected.filter(x=>x);
   if (!picks.length) { alert('لا توجد بيانات للطباعة'); return; }
-  const _sp = {};
-  await Promise.all(picks.map(async t => { if (t.student.photo) _sp[t.student.photo] = await signedPhotoUrl(t.student.photo); }));
   const periodDays = parseInt(document.getElementById('top3-period')?.value || '30');
   const periodLabel = periodDays === 0 ? 'كل الفترة' : periodDays === 7 ? 'أسبوعياً — آخر 7 أيام' : `آخر ${periodDays} يوماً`;
   const sel = document.getElementById('top3-circle');
@@ -5752,7 +5726,7 @@ async function printTop3Poster() {
     const t = _top3Selected[rankIdx];
     if (!t) return '<div></div>';
     const big = rankIdx===0;
-    const ph = t.student.photo ? `<img src="${_sp[t.student.photo] || t.student.photo}">` : `<span>${svgAvatar(big?120:84, '#b9c4bd')}</span>`;
+    const ph = `<span>${svgAvatar(big?120:84, '#b9c4bd')}</span>`;
     return `<div class="col">
       <div class="av ${big?'big':''}" style="--rc:${ringCol[rankIdx]}">
         <div class="ph">${ph}</div>
@@ -5895,7 +5869,7 @@ async function loadParent() {
     const totalVerses  = memo.reduce((t,m)=>t+(m.verses_count||0),0);
     const behAvg = beh.length ? (beh.reduce((t,b)=>t+b.score,0)/beh.length).toFixed(1) : null;
     const attColor = attRate>=80?'#1d6b3a':attRate>=60?'#a66a0c':'#a3262b';
-    const photo = s.photo ? `<img src="${s.photo}" style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid var(--gold);box-shadow:0 0 20px rgba(201,161,83,0.4)">` : `<div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,var(--gd),#1f5c38);display:flex;align-items:center;justify-content:center;font-size:36px;border:3px solid var(--gold)">🧒</div>`;
+    const photo = `<div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,var(--gd),#1f5c38);display:flex;align-items:center;justify-content:center;font-size:36px;border:3px solid var(--gold)">🧒</div>`;
 
     // آخر الغيابات
     const absences = att.filter(a=>a.status!=='present').slice(0,3);
