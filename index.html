@@ -2091,7 +2091,7 @@ function buildModals() {
       </select>
     </div>
     <div class="fg"><label>الرسالة</label>
-      <textarea id="parent-note-text" rows="5" placeholder="اكتب رسالتك هنا..." style="width:100%;padding:12px;border:1.5px solid var(--gray2);border-radius:12px;font-family:'Cairo',sans-serif;font-size:14px;resize:vertical"></textarea>
+      <textarea id="parent-note-text" rows="5" maxlength="1000" placeholder="اكتب رسالتك هنا..." style="width:100%;padding:12px;border:1.5px solid var(--gray2);border-radius:12px;font-family:'Cairo',sans-serif;font-size:14px;resize:vertical"></textarea>
     </div>
     <button class="btn-pri" onclick="sendParentNote()">📤 إرسال للمركز</button>
   </div></div></div>
@@ -7180,15 +7180,6 @@ function formatTime(ts) {
   return d.toLocaleDateString('ar-KW') + ' ' + d.toLocaleTimeString('ar-KW', {hour:'2-digit',minute:'2-digit'});
 }
 
-async function sendNotification(toUserId, title, body, type, relatedId) {
-  try {
-    await sb.from('notifications').insert({
-      to_user_id: toUserId, from_user_id: CU.id,
-      type, title, body, related_id: relatedId
-    });
-  } catch(e) { console.error('notif error:', e); }
-}
-
 // ===================== بطاقة الإنجاز وملاحظة ولي الأمر =====================
 
 const MOTIVATIONAL_QUOTES = [
@@ -7457,41 +7448,25 @@ async function shareAchievementPdf() {
   }
 }
 
+let sendingParentNote = false;
 async function sendParentNote() {
   const type = document.getElementById('parent-note-type').value;
   const text = document.getElementById('parent-note-text').value.trim();
   if (!text) { alert('اكتب رسالتك أولاً'); return; }
-
-  const { data: kids } = await sb.from('students').select('full_name').eq('parent_id', CU.id).limit(1);
-  const studentName = kids?.[0]?.full_name || 'أحد الطلاب';
-
-  // الرسالة كانت تُحفظ بدون مستلم محدد (to_user_id: null) فلا تظهر أبدًا عند أي مدير،
-  // لأن لوحة المدير تجلب فقط الإشعارات الموجّهة إليه تحديدًا (to_user_id = المدير).
-  // الإصلاح: نجلب كل حسابات المدراء ونُرسل نسخة من الإشعار لكل واحد منهم.
-  const { data: admins } = await sb.from('profiles').select('id').eq('role', 'admin');
-  if (!admins || !admins.length) {
-    showGlobalError('تعذر الإرسال: لا يوجد حساب مدير مسجّل لاستقبال الرسالة.');
-    return;
-  }
-
-  const title = `${type} من ولي أمر ${studentName}`;
-  const rows = admins.map(a => ({
-    to_user_id: a.id,
-    from_user_id: CU.id,
-    type: 'parent_note',
-    title,
-    body: text,
-    is_read: false
-  }));
-
-  const { error } = await sb.from('notifications').insert(rows);
-
-  if (error) {
-    showGlobalError('تعذر الإرسال: ' + (error.message || 'خطأ غير معروف'));
-  } else {
-    closeM('m-parent-note');
-    document.getElementById('parent-note-text').value = '';
-    alert('✅ تم إرسال رسالتك لإدارة المركز');
+  if (sendingParentNote) return;
+  sendingParentNote = true;
+  try {
+    // الخادم يحدد المدراء المستلمين، فولي الأمر لا يقرأ حساباتهم
+    const { error } = await sb.rpc('send_parent_note', { p_type: type, p_text: text });
+    if (error) {
+      showGlobalError('تعذر الإرسال: ' + (error.message || 'خطأ غير معروف'));
+    } else {
+      closeM('m-parent-note');
+      document.getElementById('parent-note-text').value = '';
+      alert('✅ تم إرسال رسالتك لإدارة المركز');
+    }
+  } finally {
+    sendingParentNote = false;
   }
 }
 
@@ -8190,37 +8165,17 @@ async function submitMonthlyReport(reportId, month, year) {
   const notes = document.getElementById('teacher-notes-input')?.value || '';
 
   // تحديث التقرير في DB
-  const { data: report } = await sb.from('monthly_reports')
+  const { data: report, error } = await sb.from('monthly_reports')
     .update({ teacher_notes: notes, status: 'submitted', submitted_at: new Date().toISOString() })
     .eq('id', reportId)
     .select('*').single();
+  if (error || !report) { alert('❌ لم يُرسل التقرير: ' + (error?.message || 'خطأ غير معروف')); return; }
 
-  // إرسال إشعارات للمشرفين والمدير
-  const { data: myCircles } = await sb.from('circles').select('id').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id);
-  const circleIds = myCircles?.map(c => c.id) || [];
+  // إشعار المدير ومشرف الحلقة من الخادم
+  const { error: nErr } = await sb.rpc('notify_report_submitted', { p_report: reportId });
+  if (nErr) console.error('notif error:', nErr);
 
-  // المشرفون المرتبطون بهذه الحلقات
-  if (circleIds.length) {
-    const { data: supLinks } = await sb.from('supervisor_circles').select('supervisor_id').in('circle_id', circleIds);
-    const supIds = [...new Set((supLinks||[]).map(l => l.supervisor_id))];
-    for (const sid of supIds) {
-      await sendNotification(sid,
-        `📋 تقرير شهري جديد — ${MONTHS_AR[month]} ${year}`,
-        `رفع ${CP.full_name} التقرير الشهري لشهر ${MONTHS_AR[month]} ${year}`,
-        'monthly_report', reportId);
-    }
-  }
-
-  // المدير
-  const { data: admins } = await sb.from('profiles').select('id').eq('role','admin');
-  for (const a of (admins||[])) {
-    await sendNotification(a.id,
-      `📋 تقرير شهري جديد — ${MONTHS_AR[month]} ${year}`,
-      `رفع ${CP.full_name} التقرير الشهري لشهر ${MONTHS_AR[month]} ${year}`,
-      'monthly_report', reportId);
-  }
-
-  alert(`✅ تم إرسال التقرير للمشرف والمدير`);
+  alert(nErr ? '✅ تم رفع التقرير، لكن تعذر إرسال الإشعار' : '✅ تم إرسال التقرير للمشرف والمدير');
   if (report) renderReportPreview({ ...report.report_data, teacherNotes: notes }, month, year, reportId, 'submitted');
 }
 
