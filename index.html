@@ -3298,19 +3298,13 @@ async function doSaveStudent() {
 async function delStudent(id) {
   if (!confirm('حذف هذا الطالب؟ سيتم حذف جميع سجلاته (الحفظ، المراجعة، الحضور، السلوك، النقاط، الإجازات) نهائيًا. لا يمكن التراجع عن هذا الإجراء.')) return;
   try {
-    await sb.from('attendance').delete().eq('student_id', id);
-    await sb.from('memorization_log').delete().eq('student_id', id);
-    await sb.from('review_log').delete().eq('student_id', id);
-    await sb.from('behavior_log').delete().eq('student_id', id);
-    await sb.from('student_leave').delete().eq('student_id', id);
-    await sb.from('student_weekly_score').delete().eq('student_id', id);
-    await sb.from('points_log').delete().eq('student_id', id);
-    const { error } = await sb.from('students').delete().eq('id', id);
+    // دالة في القاعدة تحذف الطالب وسجلاته في عملية واحدة
+    const { error } = await sb.rpc('delete_student', { p_student: id });
     if (error) throw error;
     alert('✅ تم حذف الطالب وجميع سجلاته بنجاح.');
     loadStudents();
   } catch (e) {
-    showGlobalError('تعذر حذف الطالب: ' + (e.message || 'خطأ غير معروف') + ' — تحقق من صلاحيات الحذف (RLS) في Supabase.');
+    showGlobalError('تعذر حذف الطالب: ' + (e.message || 'خطأ غير معروف'));
   }
 }
 
