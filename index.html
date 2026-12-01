@@ -4833,14 +4833,16 @@ function ymdLocal(d) {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
 async function fetchAllRows(makeQuery) {
-  const out = []; const step = 1000;
-  for (let from = 0; from < 20000; from += step) {
-    const { data, error } = await makeQuery().range(from, from + step - 1);
+  const out = []; const step = 1000, max = 100000;
+  for (let from = 0; from <= max; from += step) {
+    // ترتيب ثابت (يأتي بعد أي ترتيب طلبه المستدعي) حتى لا تتكرر صفوف أو تسقط بين الصفحات
+    const { data, error } = await makeQuery().order('id').range(from, from + step - 1);
     if (error) throw error;
     out.push(...(data || []));
-    if (!data || data.length < step) break;
+    if (!data || data.length < step) { if (out.length > max) break; return out; }
   }
-  return out;
+  // خطأ صريح أفضل من أرقام ناقصة دون تنبيه
+  throw new Error('البيانات أكبر من الحد المسموح، تواصل مع الإدارة');
 }
 // تنسيق رقم واتساب: يضيف مفتاح الكويت 965 للرقم المحلي (8 أرقام) ويحذف الصفر/00 من البداية
 function waNum(phone) {
