@@ -3723,6 +3723,9 @@ function setAtt(sid,st,btn) {
 async function saveAtt() {
   const cid=v('att-circle'), date=v('att-date');
   if (!cid||!date) { alert('اختر الحلقة والتاريخ'); return; }
+  const btn = document.querySelector('#att-save button');
+  if (btn.disabled) return; // منع الضغط المزدوج
+  btn.disabled = true; btn.textContent = 'جاري الحفظ...';
   try {
     const recs = Object.entries(attData).map(([student_id,status])=>({student_id,circle_id:cid,date,status,created_by:CU.id}));
     // تحديث الموجود وإضافة الناقص فقط (بدل المسح وإعادة الكتابة) لحماية تسجيل المحفظ الآخر في الحلقة المشتركة
@@ -3741,10 +3744,11 @@ async function saveAtt() {
       // حذف أي تكرار قديم لنفس الطالب في نفس اليوم
       for (const dup of cur.slice(1)) await sb.from('attendance').delete().eq('id', dup.id);
     }
-    if (toInsert.length) { const { error: insErr } = await sb.from('attendance').insert(toInsert); if (insErr) throw insErr; }
+    if (toInsert.length) { const { error: insErr } = await sb.from('attendance').upsert(toInsert, { onConflict: 'student_id,date' }); if (insErr) throw insErr; }
     alert('✅ تم حفظ الحضور');
     loadAttHist();
   } catch(e) { showGlobalError('تعذر حفظ الحضور: ' + (e.message||'خطأ غير معروف')); }
+  finally { btn.disabled = false; btn.textContent = '💾 حفظ الحضور'; }
 }
 async function loadAttHist() {
   let q = sb.from('attendance').select('*,students(full_name),circles(name)').order('date',{ascending:false}).limit(50);
@@ -4114,7 +4118,7 @@ async function qkWriteAttendance(cid, date, map) {
     if (cur[0].status !== map[sid]) { const { error } = await sb.from('attendance').update({ status: map[sid], created_by: CU.id }).eq('id', cur[0].id); if (error) throw error; }
     for (const dup of cur.slice(1)) await sb.from('attendance').delete().eq('id', dup.id);
   }
-  if (toInsert.length) { const { error } = await sb.from('attendance').insert(toInsert); if (error) throw error; }
+  if (toInsert.length) { const { error } = await sb.from('attendance').upsert(toInsert, { onConflict: 'student_id,date' }); if (error) throw error; }
   ids.forEach(sid => { _qk.attDb[sid] = map[sid]; if (map[sid] === 'absent' || map[sid] === 'excused') _qk.absent.add(sid); else _qk.absent.delete(sid); });
 }
 // الحضور المطلوب حفظه الآن: من سُجّل له حفظ = حاضر، ومن اختاره المحفظ صراحةً، ومن في إجازة = بعذر (إن لم يكن له سجل)
