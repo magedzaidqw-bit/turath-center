@@ -37,7 +37,14 @@ for (const f of files.filter(f => f.endsWith('.html'))) {
   }
 }
 
-const app = read('index.html');
+// 8) سكربتات محلية: موجودة وبرقم إصدار، وتُضم إلى نص البرنامج في الفحوص التالية
+const localScripts = [...read('index.html').matchAll(/<script[^>]*\bsrc=["']([^"':]+)["'][^>]*>/g)].map(m => m[1]);
+for (const ref of localScripts) {
+  const [path, q] = ref.split('?');
+  try { read(path); } catch { errors.push(`index.html: السكربت ${path} غير موجود`); continue; }
+  if (!/^v=/.test(q || '')) errors.push(`index.html: رابط ${path} بلا رقم إصدار (?v=)`);
+}
+const app = read('index.html') + '\n' + localScripts.map(r => { try { return read(r.split('?')[0]); } catch { return ''; } }).join('\n');
 const defs = [...app.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map(m => m[1]);
 // 4) دالة معرفة مرتين (الثانية تلغي الأولى بصمت)
 [...new Set(defs.filter((n, i) => defs.indexOf(n) !== i))].forEach(n => errors.push(`index.html: الدالة ${n} معرفة أكثر من مرة`));
