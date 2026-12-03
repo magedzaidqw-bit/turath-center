@@ -25,6 +25,18 @@ for (const f of files) {
   }
 }
 
+// 7) ملفات الأنماط الخارجية: موجودة، برقم إصدار، وأقواسها متوازنة
+for (const f of files.filter(f => f.endsWith('.html'))) {
+  for (const m of read(f).matchAll(/<link[^>]*rel=["']stylesheet["'][^>]*href=["']([^"':]+)["'][^>]*>/g)) {
+    const [path, q] = m[1].split('?');
+    let css; try { css = read(path); } catch { errors.push(`${f}: ملف الأنماط ${path} غير موجود`); continue; }
+    if (!/^v=/.test(q || '')) errors.push(`${f}: رابط ${path} بلا رقم إصدار (?v=)`);
+    if (/<\/style/i.test(css)) errors.push(`${path}: يحوي وسم </style`);
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+    if ((clean.match(/\{/g) || []).length !== (clean.match(/\}/g) || []).length) errors.push(`${path}: أقواس { } غير متوازنة`);
+  }
+}
+
 const app = read('index.html');
 const defs = [...app.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map(m => m[1]);
 // 4) دالة معرفة مرتين (الثانية تلغي الأولى بصمت)
