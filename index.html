@@ -180,7 +180,7 @@ async function loadDashExtra() {
     const now = new Date(), todayS = ymdLocal(now);
     const d14 = new Date(); d14.setDate(d14.getDate() - 14); const from14 = ymdLocal(d14);
     const [cRes, studs, att, mrRes, pmRes] = await Promise.all([
-      sb.from('circles').select('id,name,teacher_name,is_official'),
+      sb.from('circles').select('id,name,teacher_name,is_official,max_students'),
       fetchAllRows(() => sb.from('students').select('id,circle_id')),
       fetchAllRows(() => sb.from('attendance').select('student_id,date,status').gte('date', from14).lte('date', todayS)),
       sb.from('monthly_reports').select('circle_id,status').eq('month', now.getMonth() + 1).eq('year', now.getFullYear()),
@@ -205,8 +205,9 @@ async function loadDashExtra() {
     const ldT = ld.p + ld.a + ld.e, ldPct = ldT ? Math.round(ld.p / ldT * 100) : 0;
     // ما يحتاج انتباه
     const items = [];
-    const over = circles.filter(c => (n[c.id] || 0) > 15).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
-    if (over.length) items.push({ ic: '🚨', col: '#a3262b', t: `${over.length} حلقة تجاوزت 15 طالبًا`, d: over.map(c => `${escapeHtml(c.name.replace(/^حلقة\s*/, ''))} (${n[c.id]})`).join(' · '), go: 'circles' });
+    const cap = c => c.max_students || 15;
+    const over = circles.filter(c => (n[c.id] || 0) > cap(c)).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
+    if (over.length) items.push({ ic: '🚨', col: '#a3262b', t: `${over.length} حلقة تجاوزت الحد الأقصى للطلاب`, d: over.map(c => `${escapeHtml(c.name.replace(/^حلقة\s*/, ''))} (${n[c.id]})`).join(' · '), go: 'circles' });
     const noAtt = circles.filter(c => (n[c.id] || 0) > 0 && (!last[c.id] || relDays(last[c.id]) >= 5));
     if (noAtt.length) items.push({ ic: '📅', col: '#c46a00', t: `${noAtt.length} حلقة لم تسجّل حضورًا منذ 5 أيام أو أكثر`, d: noAtt.map(c => escapeHtml(c.name.replace(/^حلقة\s*/, '')) + (c.teacher_name ? ' — ' + escapeHtml(c.teacher_name) : '')).join(' · '), go: 'sup-home' });
     if (now.getDate() >= 25) {
@@ -221,14 +222,14 @@ async function loadDashExtra() {
       : '<div style="background:#eaf6ee;border:1px solid #bfe3c9;border-radius:12px;padding:14px;color:#1d6b3a;font-weight:700">✅ لا شيء يحتاج انتباهك الآن</div>';
     // بطاقات الحلقات
     const cards = circles.filter(c => (n[c.id] || 0) > 0).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0)).map(c => {
-      const cnt = n[c.id] || 0, pct = Math.min(100, Math.round(cnt / 15 * 100));
-      const col = cnt > 15 ? '#a3262b' : cnt === 15 ? '#c46a00' : cnt >= 12 ? '#b8932f' : '#1d6b3a';
+      const cnt = n[c.id] || 0, mx = cap(c), pct = Math.min(100, Math.round(cnt / mx * 100));
+      const col = cnt > mx ? '#a3262b' : cnt === mx ? '#c46a00' : cnt >= mx - 3 ? '#b8932f' : '#1d6b3a';
       const ap = w[c.id] && w[c.id].t ? Math.round(w[c.id].p / w[c.id].t * 100) : null;
       const apCol = ap === null ? '#999' : ap >= 85 ? '#1d6b3a' : ap >= 70 ? '#b8932f' : '#a3262b';
       return `<div style="background:#fff;border:1px solid #eee;border-radius:12px;padding:10px 12px">
         <div style="font-weight:800;font-size:13px;color:var(--gd)">${escapeHtml(c.name)}</div>
         <div style="font-size:11px;color:#777;margin-bottom:6px">${escapeHtml(c.teacher_name || '—')}</div>
-        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>الطلاب</span><strong style="color:${col}">${cnt} / 15</strong></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>الطلاب</span><strong style="color:${col}">${cnt} / ${mx}</strong></div>
         <div style="height:7px;background:#eee;border-radius:5px;overflow:hidden;margin-bottom:6px"><div style="height:100%;width:${pct}%;background:${col}"></div></div>
         <div style="display:flex;justify-content:space-between;font-size:12px"><span>الحضور (7 أيام)</span><strong style="color:${apCol}">${ap === null ? '—' : ap + '%'}</strong></div></div>`;
     }).join('');
@@ -1116,10 +1117,14 @@ async function doSaveStudent() {
     return;
   }
 
-  // حد الحلقة: 15 طالبًا كحد أقصى (الفحص النهائي في قاعدة البيانات، وهذا لإظهار رسالة واضحة قبل إنشاء حساب ولي الأمر)
+  // حد الحلقة: 15 طالبًا افتراضيًا، ويمكن رفعه لحلقة معينة من عمود max_students (الفحص النهائي في قاعدة البيانات، وهذا لإظهار رسالة واضحة قبل إنشاء حساب ولي الأمر)
   if (targetCircle) {
-    const { count: _cn } = await sb.from('students').select('id', { count: 'exact', head: true }).eq('circle_id', targetCircle);
-    if ((_cn || 0) >= 15) { alert('⛔ هذه الحلقة مكتملة (' + _cn + ' طالبًا). الحد الأقصى 15 طالبًا في الحلقة الواحدة، اختر حلقة أخرى.'); return; }
+    const [{ count: _cn }, { data: _cr }] = await Promise.all([
+      sb.from('students').select('id', { count: 'exact', head: true }).eq('circle_id', targetCircle),
+      sb.from('circles').select('max_students').eq('id', targetCircle).maybeSingle()
+    ]);
+    const _mx = (_cr && _cr.max_students) || 15;
+    if ((_cn || 0) >= _mx) { alert('⛔ هذه الحلقة مكتملة (' + _cn + ' طالبًا). الحد الأقصى ' + _mx + ' طالبًا في هذه الحلقة، اختر حلقة أخرى.'); return; }
   }
 
   let parentId = null, parentWarn = '';
