@@ -197,8 +197,15 @@ async function saveBulkReview() {
     surah_to: st, ayah_to: parseInt(at)||1,
     mastery, recorded_by: CU.id
   }));
-  const { error } = await sb.from('review_log').insert(rows);
-  if (error) { showGlobalError('خطأ: ' + error.message); return; }
+  // منع النقر المزدوج: الزر معطّل حتى ينتهي الحفظ (SOFTWARE-20261215-04)
+  const btn = document.querySelector('#m-bulk-review .btn-g');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  let error;
+  try { ({ error } = await sb.from('review_log').insert(rows)); }
+  catch (e) { error = e; }
+  finally { btn.disabled = false; }
+  if (error) { showGlobalError('خطأ: ' + (error.message || error)); return; }
   alert('✅ تم تسجيل المراجعة لـ ' + rows.length + ' طالب');
   closeM('m-bulk-review'); loadMemo();
 }
@@ -251,8 +258,15 @@ async function saveBulkHifz() {
   const checked=[...document.querySelectorAll('#bulk-students input[type=checkbox]:checked')];
   if (!checked.length) { alert('يرجى اختيار طالب واحد على الأقل'); return; }
   const rows=checked.map(cb=>({student_id:cb.value,date,surah_from:sf,ayah_from:parseInt(af),surah_to:st,ayah_to:parseInt(at),verses_count:_bN,mastery,recorded_by:CU.id}));
-  const {error}=await sb.from('memorization_log').insert(rows);
-  if (error) { alert('خطأ: '+error.message); return; }
+  // منع النقر المزدوج: الزر معطّل حتى ينتهي الحفظ (SOFTWARE-20261215-04)
+  const btn = document.querySelector('#m-bulk-hifz .btn-g');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  let error;
+  try { ({ error } = await sb.from('memorization_log').insert(rows)); }
+  catch (e) { error = e; }
+  finally { btn.disabled = false; }
+  if (error) { alert('خطأ: '+(error.message || error)); return; }
   alert('✅ تم تسجيل الحفظ لـ '+rows.length+' طالب');
   closeM('m-bulk-hifz'); loadMemo();
 }
@@ -511,6 +525,16 @@ function qkBuildAttendance(filledIds) {
   return map;
 }
 async function quickSave() {
+  // قفل من أول لحظة: النقرة الثانية لا تبدأ حفظاً ثانياً أثناء التحقق من التكرار (SOFTWARE-20261215-04)
+  if (_qk.saving) return;
+  _qk.saving = true;
+  const sbtn = document.getElementById('qk-save'); sbtn.disabled = true;
+  try { await quickSaveRun(); }
+  finally { _qk.saving = false; sbtn.disabled = false; sbtn.textContent = '💾 حفظ ما أُدخل (والاستمرار)'; }
+}
+// مفتاح العملية: ما حُفظ فعلاً ولم يكتمل حضوره بعد، حتى لا يُعاد إدخاله عند إعادة الضغط
+const qkKey = (kind, r) => [kind, r.student_id, r.date, r.surah_from, r.ayah_from, r.surah_to, r.ayah_to].join('|');
+async function quickSaveRun() {
   const date = v('qk-date');
   if (!date) { alert('اختر التاريخ'); return; }
   if (date > today()) { alert('⛔ لا يمكن التسجيل بتاريخ في المستقبل.'); return; }
@@ -531,7 +555,15 @@ async function quickSave() {
     if (quickFilled(st.id) && (_qk.att[st.id] === 'absent' || _qk.att[st.id] === 'excused')) errs.push(`${st.full_name}: محدَّد غائباً وأدخلتَ له حفظاً أو مراجعة، اجعله حاضراً أو امسح ما أدخلته`);
   }
   if (errs.length) { alert('⛔ لم يُحفظ شيء، صحّح التالي:\n\n' + errs.join('\n')); return; }
-  const filledSet = new Set([...hifz, ...mur].map(r => r.student_id));
+  // ما حُفظ في محاولة سابقة فشل فيها الحضور: لا يُدخل مرة أخرى
+  _qk.inserted = _qk.inserted || new Set();
+  const hifzAll = hifz.slice(), murAll = mur.slice();
+  const fresh = (kind, arr) => arr.filter(r => !_qk.inserted.has(qkKey(kind, r)));
+  hifz.splice(0, hifz.length, ...fresh('hifz', hifzAll)); mur.splice(0, mur.length, ...fresh('muraja', murAll));
+  // النقاط لما سيُحفظ الآن فقط، لا لما حُفظ في المحاولة السابقة
+  const ptsKeys = new Set([...hifz.map(r => 'h|' + r.student_id + '|' + r.mastery), ...mur.map(r => 'm|' + r.student_id + '|' + r.mastery)]);
+  pts.splice(0, pts.length, ...[...ptsKeys].map(k => k.split('|').slice(1)));
+  const filledSet = new Set([...hifzAll, ...murAll].map(r => r.student_id));
   const attMap = qkBuildAttendance(filledSet);
   if (!hifz.length && !mur.length && !Object.keys(attMap).length) { alert('لم تُدخل أي بيانات. اكتب آية "إلى" للطالب الذي سمّع، أو حدّد حالة الحضور للطالب.'); return; }
   // تنبيه التكرار بنفس التاريخ
@@ -548,6 +580,7 @@ async function quickSave() {
   try {
     if (hifz.length) { const { error } = await sb.from('memorization_log').insert(hifz); if (error) throw error; }
     if (mur.length) { const { error } = await sb.from('review_log').insert(mur); if (error) throw error; }
+    hifz.forEach(r => _qk.inserted.add(qkKey('hifz', r))); mur.forEach(r => _qk.inserted.add(qkKey('muraja', r)));
   } catch (e) {
     alert('❌ لم يُحفظ: ' + (e.message || e)); btn.disabled = false; btn.textContent = '💾 حفظ ما أُدخل (والاستمرار)'; return;
   }
@@ -559,10 +592,11 @@ async function quickSave() {
   btn.disabled = false; btn.textContent = '💾 حفظ ما أُدخل (والاستمرار)';
   // نبقي الشاشة مفتوحة: نُقفل بطاقات من حُفظ لهم، ونحدّث نقطتهم الأخيرة، ونُنزلهم لأسفل القائمة
   const box = document.getElementById('qk-rows'), dir = v('qk-dir') || 'asc';
-  const savedIds = [...new Set([...hifz, ...mur].map(r => r.student_id))];
+  const savedIds = [...new Set([...hifzAll, ...murAll].map(r => r.student_id))];
+  _qk.inserted.clear(); // اكتمل الحفظ والحضور: لا شيء معلّق
   savedIds.forEach(sid => {
     _qk.sess.add(sid); _qk.done.add(sid);
-    [['hifz', hifz], ['muraja', mur]].forEach(([kind, rows]) => {
+    [['hifz', hifzAll], ['muraja', murAll]].forEach(([kind, rows]) => {
       const mine = rows.filter(r => r.student_id === sid); if (!mine.length) return;
       const lastRow = mine[mine.length - 1];
       _qk.last[kind][sid] = { surah_to: lastRow.surah_to, ayah_to: lastRow.ayah_to, date };
