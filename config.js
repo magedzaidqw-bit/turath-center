@@ -123,16 +123,15 @@ async function doLogin() {
     pass = document.getElementById('lpass2').value;
     if (!civilId) { showAlert('auth-alert','أدخل الرقم المدني','err'); btn.disabled=false; btn.textContent='دخول'; return; }
     email = civilId + '@' + CIVIL_DOMAIN;
-    // إذا لم تُدخل كلمة مرور، استخدم الرقم المدني افتراضياً
-    if (!pass) pass = civilId;
+    if (!pass) { showAlert('auth-alert','أدخل كلمة المرور. ليس لديك كلمة؟ اطلب كود تفعيل من الإدارة ثم اضغط «لدي كود تفعيل»','err'); btn.disabled=false; btn.textContent='دخول'; return; }
   } else {
     let phone = document.getElementById('lphone').value.trim().replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g,'');
     if (phone.startsWith('00965')) phone = phone.slice(5); else if (phone.startsWith('965') && phone.length === 11) phone = phone.slice(3);
     pass = document.getElementById('lpass3').value;
     if (!phone) { showAlert('auth-alert','أدخل رقم الجوال','err'); btn.disabled=false; btn.textContent='دخول'; return; }
     email = phone + '@' + PHONE_DOMAIN;
-    // كلمة المرور اختيارية: الافتراضية هي الرقم، أو Tr + الرقم للحسابات الجديدة
-    parentCandidates = pass ? (pass === phone ? [phone, PARENT_PREFIX + phone] : [pass]) : [phone, PARENT_PREFIX + phone];
+    if (!pass) { showAlert('auth-alert','أدخل كلمة المرور. ليس لديك كلمة؟ اطلب كود تفعيل من المحفظ أو الإدارة ثم اضغط «لدي كود تفعيل»','err'); btn.disabled=false; btn.textContent='دخول'; return; }
+    parentCandidates = pass === phone ? [phone, PARENT_PREFIX + phone] : [pass];
   }
 
   if (!email) { showAlert('auth-alert','أكمل جميع الحقول','err'); btn.disabled=false; btn.textContent='دخول'; return; }
@@ -166,6 +165,7 @@ async function doLogin() {
 }
 
 async function loadProfile() {
+  if (!(await AcctGuard.gate(sb, CU))) return;   // حساب غير مفعّل: شاشة التفعيل فقط (والخادم يحجب البيانات أصلاً)
   const { data, error } = await sb.from('profiles').select('*').eq('id', CU.id).maybeSingle();
   if (error || !data) {
     // لا ننشئ ملفاً من المتصفح أبداً. إن كان الحساب بلا ملف نخرجه برسالة واضحة
@@ -178,6 +178,7 @@ async function loadProfile() {
   CP = data;
   if (!REVIEW_IDS.includes(CU.id) && (mustChangePass || CU.user_metadata?.must_change_pass)) { showForcePass(); return; }
   initApp();
+  AcctGuard.mount(sb, CP, 'logoutbtn');
 }
 
 document.getElementById('logoutbtn').addEventListener('click', async () => {

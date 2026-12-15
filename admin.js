@@ -240,11 +240,11 @@ async function createAccount(body) {
 }
 async function saveTeacher() {
   const name=v('t-name'), civilId=v('t-civilid'), pass=v('t-pass'), phone=v('t-phone');
-  if(!name||!civilId||!pass){ alert('أكمل البيانات المطلوبة (الاسم، الرقم المدني، كلمة المرور)'); return; }
-  const r = await createAccount({ role: 'teacher', full_name: name, civil_id: civilId, password: pass, phone });
+  if(!name||!civilId){ alert('أكمل البيانات المطلوبة (الاسم، الرقم المدني)'); return; }
+  const r = await createAccount({ role: 'teacher', full_name: name, civil_id: civilId, phone });
   if (r.error) { alert('خطأ: ' + r.error); return; }
   closeM('m-teacher');
-  alert('✅ تم إنشاء حساب المحفظ. يمكنه الدخول الآن بالرقم المدني وكلمة المرور.');
+  alert('✅ أُنشئ حساب المحفظ. أصدر له كود تفعيل من «🔑 أكواد التفعيل» وسلّمه له يداً بيد، فيختار كلمته بنفسه.');
   setTimeout(loadTeachers, 500);
 }
 async function delTeacher(id) { if(!confirm('حذف هذا المحفظ؟'))return; await sb.from('profiles').delete().eq('id',id); loadTeachers(); }
@@ -272,8 +272,8 @@ async function loadSupervisors() {
 async function saveSupervisor() {
   const name=v('sv-name'), civilId=v('sv-civilid'), pass=v('sv-pass'), phone=v('sv-phone');
   const circleIds = Array.from(document.getElementById('sv-circles').selectedOptions).map(o=>o.value);
-  if(!name||!civilId||!pass){ alert('أكمل البيانات المطلوبة'); return; }
-  const r = await createAccount({ role: 'supervisor', full_name: name, civil_id: civilId, password: pass, phone });
+  if(!name||!civilId){ alert('أكمل البيانات المطلوبة'); return; }
+  const r = await createAccount({ role: 'supervisor', full_name: name, civil_id: civilId, phone });
   if (r.error) { alert('خطأ: ' + r.error); return; }
   if (circleIds.length) {
     const { error: cErr } = await sb.from('supervisor_circles').insert(circleIds.map(cid=>({ supervisor_id: r.id, circle_id: cid })));
@@ -293,16 +293,8 @@ async function resetStaffPass(id, btn) {
   if (pErr || !p || !['teacher','supervisor'].includes(p.role)) { alert('⚠️ تعذر قراءة بيانات الحساب'); return; }
   const civil = String(p.civil_id || '').replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, '');
   if (civil.length < 6) { alert('⚠️ الرقم المدني غير مسجّل لهذا الحساب'); return; }
-  if (!confirm(`إعادة كلمة مرور «${p.full_name}» إلى رقمه المدني؟\nسيُطلب منه اختيار كلمة جديدة عند دخوله.`)) return;
-  btn.disabled = true;
-  try {
-    const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: id, new_password: civil } });
-    let msg = data?.error || error?.message || '';
-    if (error) { try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch (e) {} }
-    if (msg) alert('❌ لم تتم الإعادة: ' + (/weak|easy to guess/i.test(msg) ? 'النظام يرفض هذه الكلمة لأنها سهلة التخمين' : msg));
-    else alert('✅ تمت الإعادة. يدخل برقمه المدني، ثم يختار كلمة جديدة.');
-  } catch (e) { alert('❌ خطأ في الاتصال'); }
-  btn.disabled = false;
+  // بدل إعادة الكلمة إلى الرقم المدني: كود تفعيل يسلَّم له، فيختار كلمته وتُبطل جلساته القديمة
+  await AcctGuard.issue(sb, id, p.full_name);
 }
 async function delSupervisor(id) { if(!confirm('حذف هذا المشرف؟'))return; await sb.from('profiles').delete().eq('id',id); loadSupervisors(); }
 

@@ -88,13 +88,13 @@ window.sentryOnLoad = function () {
         <div style="text-align:center;margin:12px 0;color:var(--mid);font-size:12px">— أو أدخل بياناتك يدوياً —</div>
       </div>
       <div class="fg"><label>الرقم المدني</label><input type="text" id="lcivilid" placeholder="مثال: 290010112345" inputmode="numeric"></div>
-      <div class="fg"><label>كلمة المرور <span style="font-size:11px;color:var(--mid)">(في أول دخول فقط اتركها فارغة)</span></label><input type="password" id="lpass2" placeholder="اختياري — الرقم المدني افتراضياً"></div>
+      <div class="fg"><label>كلمة المرور <a href="activate.html" style="font-size:11px;color:var(--gd)">لدي كود تفعيل</a></label><input type="password" id="lpass2" placeholder="••••••••"></div>
     </div>
 
     <!-- Phone login (parent) -->
     <div id="login-phone-form" style="display:none">
       <div class="fg"><label>رقم جوال ولي الأمر</label><input type="tel" id="lphone" placeholder="مثال: 99887766" inputmode="numeric"></div>
-      <div class="fg"><label>كلمة المرور</label><input type="password" id="lpass3" placeholder="••••••••"></div>
+      <div class="fg"><label>كلمة المرور <a href="activate.html" style="font-size:11px;color:var(--gd)">لدي كود تفعيل</a></label><input type="password" id="lpass3" placeholder="••••••••"></div>
     </div>
 
     <button class="btn-pri" id="lbtn">دخول</button>
@@ -148,6 +148,7 @@ window.sentryOnLoad = function () {
   </div>
 </div>
 
+<script src="account-guard.js?v=1"></script>
 <script src="config.js?v=1"></script>
 
 <script src="core.js?v=1"></script>

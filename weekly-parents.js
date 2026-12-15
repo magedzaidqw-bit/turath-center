@@ -131,16 +131,8 @@ async function resetParentPass() {
   if (CP.role !== 'admin' || !s?.parent_id) return;
   const phone = normParentPhone(s.parent_phone);
   if (phone.length !== 8) { alert('⚠️ رقم جوال ولي الأمر المحفوظ غير صالح'); return; }
-  if (!confirm(`إعادة كلمة مرور ولي أمر «${s.full_name}» إلى: ${PARENT_PREFIX} + رقم الجوال ${phone}؟\nينطبق ذلك على كل أبنائه المرتبطين بالحساب.`)) return;
-  const btn = document.getElementById('s-parent-reset'); btn.disabled = true;
-  try {
-    const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: s.parent_id, new_password: PARENT_PREFIX + phone } });
-    let msg = data?.error || error?.message || '';
-    if (error) { try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch (e) {} }
-    if (msg) alert('❌ لم تتم الإعادة: ' + (/weak|easy to guess/i.test(msg) ? 'النظام يرفض هذه الكلمة لأنها سهلة التخمين' : msg));
-    else alert(`✅ تمت الإعادة. يدخل ولي الأمر برقم الجوال ${phone}، ثم يختار كلمة جديدة.`);
-  } catch (e) { alert('❌ خطأ في الاتصال'); }
-  btn.disabled = false;
+  // بدل إعادة الكلمة إلى Tr + الجوال: كود تفعيل يسلَّم لولي الأمر، فيختار كلمته وتُبطل جلساته القديمة
+  await AcctGuard.issue(sb, s.parent_id, 'ولي أمر ' + s.full_name);
 }
 function resetStudentForm() {
   editingStudentId = null;

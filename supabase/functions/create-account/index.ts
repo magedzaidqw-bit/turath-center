@@ -18,6 +18,18 @@ const fail = (status: number, error: string) => reply(status, { error });
 const digits = (v: unknown) =>
   String(v ?? "").replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, "");
 
+// حماية الحسابات (SOFTWARE-20261216-13): الدالة تعمل بمفتاح الخدمة فتتجاوز RLS، فتتحقق بنفسها أن المستدعي مفعّل
+// وأن رمزه صدر بعد التفعيل لجلسة قائمة. إن لم تكن حزمة القاعدة منشورة بعد، يبقى السلوك كما كان.
+function claimsOf(token: string): Record<string, unknown> {
+  try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return {}; }
+}
+async function callerActive(db: any, uid: string, token: string): Promise<boolean> {
+  const c = claimsOf(token);  // الرمز تحقق منه getUser قبلها
+  const { data, error } = await db.rpc("account_is_active", { p_user: uid, p_session: c.session_id ?? null, p_iat: Number(c.iat ?? 0) });
+  if (error) return /account_is_active/.test(error.message || "");
+  return data === true;
+}
+
 // البحث عن حساب دخول بالبريد (لا توجد دالة مباشرة في واجهة الإدارة)
 async function findUserByEmail(db: any, email: string) {
   for (let page = 1; page <= 50; page++) {
@@ -43,6 +55,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: caller, error: callerErr } = await db.auth.getUser(token);
     if (callerErr || !caller?.user) return fail(401, "جلسة الدخول غير صالحة أو منتهية");
+    if (!(await callerActive(db, caller.user.id, token))) return fail(403, "حسابك غير مفعّل");
     const { data: me } = await db.from("profiles").select("role").eq("id", caller.user.id).maybeSingle();
     const myRole = me?.role;
 
@@ -66,17 +79,17 @@ Deno.serve(async (req: Request) => {
       const phone = digits(body.phone);
       if (phone.length !== 8) return fail(400, "رقم جوال ولي الأمر يجب أن يكون 8 أرقام");
       email = `${phone}@${PARENT_DOMAIN}`;
-      password = String(body.password || PARENT_PREFIX + phone);
+      // لا كلمة افتراضية: كلمة عشوائية لا يعرفها أحد، ويُفعَّل الحساب بكود يُسلَّم لصاحبه
       profile.phone = phone;
     } else {
       const civilId = digits(body.civil_id);
       if (!civilId) return fail(400, "الرقم المدني مطلوب");
       email = `${civilId}@${STAFF_DOMAIN}`;
-      password = String(body.password ?? "");
+
       profile.civil_id = civilId;
       profile.phone = String(body.phone ?? "").trim();
     }
-    if (password.length < 6) return fail(400, "كلمة المرور 6 أحرف على الأقل");
+    password = crypto.randomUUID() + crypto.randomUUID();
 
     const existing = await findUserByEmail(db, email);
     if (existing) {
@@ -93,7 +106,7 @@ Deno.serve(async (req: Request) => {
       if (delErr) return fail(409, "يوجد حساب قديم بهذا الرقم تعذر استبداله. تواصل مع المدير.");
     }
 
-    const { data: created, error: cErr } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+    const { data: created, error: cErr } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { provisioned_by: "staff" } });
     if (cErr && ((cErr as any).code === "weak_password" || /weak|easy to guess/i.test(cErr.message || ""))) {
       return fail(400, role === "parent" && !body.password
         ? "كلمة المرور التلقائية مرفوضة لأنها ضعيفة. اكتب كلمة مرور خاصة لولي الأمر ثم احفظ."
