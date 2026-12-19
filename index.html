@@ -876,46 +876,73 @@ async function saveAllBehavior() {
   if (!entries.length) { alert('لا يوجد طلاب لحفظ تقييماتهم'); return; }
 
   const btn = document.querySelector('#beh-save-area button');
+  if (btn.disabled) return; // نقرة ثانية أثناء الحفظ
   btn.disabled = true; btn.textContent = '⏳ جارٍ الحفظ...';
 
-  const records = entries.map(([sid, d]) => ({
-    student_id: sid, date, score: d.score,
-    notes: d.notes || null, recorded_by: CU.id
-  }));
+  try {
+    const records = entries.map(([sid, d]) => ({
+      student_id: sid, date, score: d.score,
+      notes: d.notes || null, recorded_by: CU.id
+    }));
 
-  // حذف تقييمات نفس الأسبوع أولاً ثم إدراج الجديدة
-  const weekStart = new Date(date);
-  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekEnd.getDate() + 6);
+    const weekStart = new Date(date);
+    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekEnd.getDate() + 6);
 
-  const studentIds = entries.map(([sid]) => sid);
-  await sb.from('behavior_log')
-    .delete()
-    .in('student_id', studentIds)
-    .gte('date', weekStart.toISOString().split('T')[0])
-    .lte('date', weekEnd.toISOString().split('T')[0]);
+    // نقرأ تقييمات الأسبوع القديمة، ثم ندرج الجديدة، ثم نحذف القديمة بمعرّفاتها:
+    // فشل الإدراج لا يضيّع تقييمات الأسبوع (كان الحذف يسبق الإدراج بلا فحص خطأ)
+    const studentIds = entries.map(([sid]) => sid);
+    const { data: oldRows, error: readErr } = await sb.from('behavior_log')
+      .select('id,student_id')
+      .in('student_id', studentIds)
+      .gte('date', weekStart.toISOString().split('T')[0])
+      .lte('date', weekEnd.toISOString().split('T')[0]);
+    if (readErr) throw readErr;
 
-  await sb.from('behavior_log').insert(records);
+    const { error: insErr } = await sb.from('behavior_log').insert(records);
+    if (insErr) throw insErr;
 
-  // نقاط للسلوك الممتاز
-  for (const [sid, d] of entries) {
-    if (d.score >= 4) await addPts(sid, d.score===5?8:4, 'سلوك متميز');
+    const oldIds = (oldRows || []).map(r => r.id);
+    let delFailed = false;
+    for (let i = 0; i < oldIds.length; i += 100) {
+      const { error: delErr } = await sb.from('behavior_log').delete().in('id', oldIds.slice(i, i + 100));
+      if (delErr) { console.error('تعذر حذف تقييمات الأسبوع القديمة:', delErr); delFailed = true; break; }
+    }
+
+    // نقاط السلوك الممتاز تُمنح عند أول تقييم للطالب في الأسبوع فقط، حتى لا تتكرر مع كل إعادة حفظ
+    const hadOld = new Set((oldRows || []).map(r => r.student_id));
+    let ptsFailed = 0;
+    for (const [sid, d] of entries) {
+      if (d.score >= 4 && !hadOld.has(sid)) { if ((await addPts(sid, d.score===5?8:4, 'سلوك متميز')) === false) ptsFailed++; }
+    }
+
+    if (delFailed) alert('⚠️ حُفظت التقييمات الجديدة، لكن تعذّر حذف تقييمات الأسبوع السابقة. أعد الحفظ بعد قليل.');
+    else if (ptsFailed) alert(`⚠️ تم حفظ تقييمات ${entries.length} طالب، لكن تعذّر تسجيل نقاط ${ptsFailed} طالب.`);
+    else alert(`✅ تم حفظ تقييمات ${entries.length} طالب`);
+    loadBehavior();
+  } catch (e) {
+    console.error('تعذر حفظ تقييمات الأسبوع:', e);
+    alert('❌ تعذّر حفظ التقييمات، ولم يتغير شيء. تحقق من الاتصال وأعد المحاولة.');
+  } finally {
+    btn.disabled = false; btn.textContent = '💾 حفظ تقييمات الأسبوع';
   }
-
-  btn.disabled = false; btn.textContent = '💾 حفظ تقييمات الأسبوع';
-  alert(`✅ تم حفظ تقييمات ${entries.length} طالب`);
-  loadBehavior();
 }
 
+let _behSaving = false;
 async function saveBehavior() {
+  if (_behSaving) return; // نقرة ثانية أثناء الحفظ
   const sid = v('beh-student'), date = v('beh-date');
   const score = parseInt(document.querySelector('input[name="beh-s"]:checked')?.value||3);
   const notes = v('beh-notes');
   if (!sid) { alert('اختر الطالب'); return; }
-  await sb.from('behavior_log').insert({ student_id: sid, date, score, notes, recorded_by: CU.id });
-  if (score >= 4) await addPts(sid, score===5?8:4, 'سلوك متميز');
-  closeM('m-behavior'); loadBehavior();
+  _behSaving = true;
+  try {
+    const { error } = await sb.from('behavior_log').insert({ student_id: sid, date, score, notes, recorded_by: CU.id });
+    if (error) { console.error('تعذر حفظ السلوك:', error); alert('❌ تعذّر حفظ التقييم. تحقق من الاتصال وأعد المحاولة.'); return; }
+    if (score >= 4 && (await addPts(sid, score===5?8:4, 'سلوك متميز')) === false) alert('⚠️ حُفظ التقييم، لكن تعذّر تسجيل النقاط.');
+    closeM('m-behavior'); loadBehavior();
+  } finally { _behSaving = false; }
 }
 
 async function loadBehavior() {
@@ -2109,11 +2136,27 @@ async function printAllEvalCards() {
 
 // ===================== POINTS =====================
 function openPts(sid,name) { document.getElementById('pts-sid').value=sid; document.getElementById('pts-sname').value=name; openM('m-points'); }
-async function savePts() { await addPts(v('pts-sid'),parseInt(v('pts-amt')),v('pts-reason')); closeM('m-points'); loadStudents(); alert('✅ تم منح النقاط'); }
+let _ptsSaving = false;
+async function savePts() {
+  if (_ptsSaving) return; // نقرة ثانية أثناء الحفظ
+  const sid = v('pts-sid'), amt = parseInt(v('pts-amt'));
+  if (!sid || !Number.isFinite(amt) || amt === 0) { alert('أدخل عدد النقاط'); return; }
+  _ptsSaving = true;
+  try {
+    const ok = await addPts(sid, amt, v('pts-reason'));
+    if (ok === false) { alert('❌ تعذّر منح النقاط. تحقق من الاتصال وأعد المحاولة.'); return; }
+    closeM('m-points'); loadStudents(); alert('✅ تم منح النقاط');
+  } finally { _ptsSaving = false; }
+}
+// تعيد false إن فشل أي جزء (ولا ترمي خطأً، حتى لا يتعطل حفظ الحفظ والمراجعة الذي يستدعيها)
 async function addPts(sid,pts,reason) {
-  await sb.from('points_log').insert({ student_id: sid, points: pts, reason, awarded_by: CU.id });
-  const { data } = await sb.from('students').select('total_points').eq('id',sid).single();
-  if (data) await sb.from('students').update({ total_points: (data.total_points||0)+pts }).eq('id',sid);
+  const { error } = await sb.from('points_log').insert({ student_id: sid, points: pts, reason, awarded_by: CU.id });
+  if (error) { console.error('تعذر تسجيل النقاط:', error); return false; }
+  const { data, error: readErr } = await sb.from('students').select('total_points').eq('id',sid).single();
+  if (readErr || !data) { console.error('تعذر قراءة مجموع النقاط:', readErr); return false; }
+  const { error: updErr } = await sb.from('students').update({ total_points: (data.total_points||0)+pts }).eq('id',sid);
+  if (updErr) { console.error('تعذر تحديث مجموع النقاط:', updErr); return false; }
+  return true;
 }
 
 // ===================== CHANGE PASSWORD =====================
