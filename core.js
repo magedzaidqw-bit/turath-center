@@ -443,7 +443,7 @@ function buildPages() {
           <select id="beh-circle" onchange="loadBehStudents()"><option value="">اختر الحلقة</option></select>
         </div>
         <div class="fg"><label>الأسبوع</label>
-          <input type="date" id="beh-week-date" value="${new Date().toISOString().split('T')[0]}">
+          <input type="date" id="beh-week-date" value="${ymdLocal(new Date())}">
         </div>
       </div>
       <div id="beh-students-list"></div>

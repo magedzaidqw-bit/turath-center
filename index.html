@@ -160,7 +160,7 @@ async function openBulkReview() {
   const opts = '<option value="">اختر السورة</option>' +
     SURAHS.map(s => `<option value="${s.name}" data-verses="${s.v}">${s.n}. ${s.name} (${s.v} آية)</option>`).join('');
   ['bulk-rev-sf','bulk-rev-st'].forEach(id => { const el=document.getElementById(id); if(el) el.innerHTML=opts; });
-  document.getElementById('bulk-rev-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('bulk-rev-date').value = ymdLocal(new Date());
   const div = document.getElementById('bulk-rev-students');
   div.innerHTML = '<div style="color:#999;font-size:13px">جاري التحميل...</div>';
   openM('m-bulk-review');
@@ -1355,7 +1355,7 @@ async function loadActivity() {
     const evStart = ymdLocal(evMDate), evEnd = ymdLocal(new Date(evMDate.getFullYear(), evMDate.getMonth() + 1, 1));
     const evMonthName = EV_MONTHS_AR[evMDate.getMonth()];
     const wkStart = new Date(); wkStart.setDate(wkStart.getDate() - wkStart.getDay());
-    const weekStartStr = wkStart.toISOString().split('T')[0]; // نفس صيغة حفظ التقرير الأسبوعي في البرنامج
+    const weekStartStr = ymdLocal(wkStart); // نفس صيغة حفظ التقرير الأسبوعي في البرنامج (تاريخ محلي)
     const weekStartLocal = ymdLocal(wkStart);
 
     const isSup = CP.role === 'supervisor';
@@ -1752,7 +1752,7 @@ function evGrade(total, date) { const p = (total||0) / evMax(date); return p>=0.
 function evColor(total, date) { const p = (total||0) / evMax(date); return p>=0.8?'#1d6b3a':p>=0.6?'#a66a0c':'#a3262b'; }
 // إعلان للمشرفين بالبندين الجديدين قبل تفعيلهما (يظهر حتى نهاية ديسمبر 2026)
 function evNewItemsNoticeHtml() {
-  const today = new Date().toISOString().slice(0,10);
+  const today = ymdLocal(new Date());
   if (today > '2026-12-31') return '';
   const active = today >= EV_VALUE_FROM;
   return `<div style="background:linear-gradient(135deg,#fff8e1,#fdf1d9);border:1.5px solid #e3c36a;border-right:5px solid #c9a227;border-radius:14px;padding:14px 16px;margin-bottom:14px;color:#5a4410;line-height:1.9">
@@ -2177,7 +2177,7 @@ async function loadTop3() {
   if (periodDays > 0) {
     const d = new Date();
     d.setDate(d.getDate() - periodDays);
-    fromDate = d.toISOString().split('T')[0];
+    fromDate = ymdLocal(d);
   }
 
   const { data: students } = await sb.from('students').select('*').eq('circle_id', cid);
@@ -2392,7 +2392,7 @@ async function loadParent() {
   for (const s of kids) {
     const now = new Date();
     const monthStart = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`;
-    const todayStr = now.toISOString().split('T')[0];
+    const todayStr = ymdLocal(now);
     const monthName = now.toLocaleDateString('ar-KW',{month:'long',year:'numeric'});
 
     const [attRes, memoRes, behRes, allAttRes] = await Promise.all([
@@ -2580,11 +2580,11 @@ async function loadTeacherHome() {
   // نطاق هذا الشهر
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`;
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = ymdLocal(now);
 
   // جلب بيانات الشهر الحالي
   const weekStart = new Date(); weekStart.setDate(weekStart.getDate()-weekStart.getDay());
-  const weekStartStr = weekStart.toISOString().split('T')[0];
+  const weekStartStr = ymdLocal(weekStart);
 
   const [attMonth, memoMonth, behMonth, weekAtt, weekMemo] = await Promise.all([
     sb.from('attendance').select('student_id,status,date').in('circle_id', circleIds).gte('date', monthStart).lte('date', todayStr),
@@ -2786,8 +2786,8 @@ async function sendWeeklyReportWA() {
   // نطاق هذا الأسبوع
   const weekStart = new Date();
   weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-  const weekStartStr = weekStart.toISOString().split('T')[0];
-  const todayStr = new Date().toISOString().split('T')[0];
+  const weekStartStr = ymdLocal(weekStart);
+  const todayStr = ymdLocal(new Date());
 
   let sent = 0, skipped = 0, excludedAbsent = 0;
   const sentByCircle = {};
@@ -2999,15 +2999,15 @@ async function showDonorReport(donorId, donorName, donorPhone) {
   const selMonth = parseInt(document.getElementById('donor-report-month')?.value || new Date().getMonth());
   const selYear  = parseInt(document.getElementById('donor-report-year')?.value  || new Date().getFullYear());
   const monthStart = `${selYear}-${String(selMonth).padStart(2,'0')}-01`;
-  const monthEnd   = new Date(selYear, selMonth, 0).toISOString().split('T')[0];
+  const monthEnd   = ymdLocal(new Date(selYear, selMonth, 0));
 
   // آخر 6 أشهر للرسم البياني
   const months=[];
   for(let i=5;i>=0;i--){
     const d=new Date(selYear, selMonth-1-i, 1);
     months.push({label:d.toLocaleDateString('ar-KW',{month:'short',year:'2-digit'}),
-      start:new Date(d.getFullYear(),d.getMonth(),1).toISOString().split('T')[0],
-      end:new Date(d.getFullYear(),d.getMonth()+1,0).toISOString().split('T')[0]});
+      start:ymdLocal(new Date(d.getFullYear(),d.getMonth(),1)),
+      end:ymdLocal(new Date(d.getFullYear(),d.getMonth()+1,0))});
   }
 
   for(const link of links){
@@ -3476,7 +3476,7 @@ async function generateAchievementCard() {
   let startDate, endDate, periodLabel;
   if (period === 'all') {
     startDate = '2020-01-01';
-    endDate = new Date().toISOString().split('T')[0];
+    endDate = ymdLocal(new Date());
     periodLabel = 'إجمالي كل الأشهر';
   } else if (period === 'custom') {
     startDate = document.getElementById('ach-custom-from').value;
@@ -3985,7 +3985,7 @@ async function initWeeklyReport() {
   const today = new Date();
   const weekAgo = new Date();
   weekAgo.setDate(today.getDate() - 6);
-  const fmt = d => d.toISOString().split('T')[0];
+  const fmt = d => ymdLocal(d);
   const fromEl = document.getElementById('weekly-from');
   const toEl = document.getElementById('weekly-to');
   if (fromEl) fromEl.value = fmt(weekAgo);
@@ -4155,7 +4155,7 @@ function sendWeeklyWA(phone, name, present, absent, excused, memoSessions, memoV
   if (circleId && circleId !== 'undefined') {
     const now = new Date();
     now.setDate(now.getDate() - now.getDay());
-    const weekStartStr = now.toISOString().split('T')[0];
+    const weekStartStr = ymdLocal(now);
     sb.from('weekly_report_sends').insert({ teacher_id: CU.id, circle_id: circleId, student_id: studentId || null, week_start: weekStartStr, sent_count: 1 })
       .then(({error}) => {
         if (error) {

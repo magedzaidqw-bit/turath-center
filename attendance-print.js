@@ -25,7 +25,7 @@ let currentLeaveStudentId = null;
 function openLeaveModal(sid, name) {
   currentLeaveStudentId = sid;
   document.getElementById('leave-student-name').textContent = name;
-  const today = new Date().toISOString().split('T')[0];
+  const today = ymdLocal(new Date());
   document.getElementById('leave-from').value = today;
   document.getElementById('leave-to').value = today;
   openM('m-leave');
@@ -59,7 +59,7 @@ async function saveLeave() {
 }
 
 async function checkStudentLeaves(studentIds) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = ymdLocal(new Date());
   const { data } = await sb.from('student_leave')
     .select('student_id')
     .lte('from_date', today)
