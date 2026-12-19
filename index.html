@@ -880,46 +880,14 @@ async function saveAllBehavior() {
   btn.disabled = true; btn.textContent = '⏳ جارٍ الحفظ...';
 
   try {
-    const records = entries.map(([sid, d]) => ({
-      student_id: sid, date, score: d.score,
-      notes: d.notes || null, recorded_by: CU.id
-    }));
-
-    const weekStart = new Date(date);
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-
-    // نقرأ تقييمات الأسبوع القديمة، ثم ندرج الجديدة، ثم نحذف القديمة بمعرّفاتها:
-    // فشل الإدراج لا يضيّع تقييمات الأسبوع (كان الحذف يسبق الإدراج بلا فحص خطأ)
-    const studentIds = entries.map(([sid]) => sid);
-    const { data: oldRows, error: readErr } = await sb.from('behavior_log')
-      .select('id,student_id')
-      .in('student_id', studentIds)
-      .gte('date', weekStart.toISOString().split('T')[0])
-      .lte('date', weekEnd.toISOString().split('T')[0]);
-    if (readErr) throw readErr;
-
-    const { error: insErr } = await sb.from('behavior_log').insert(records);
-    if (insErr) throw insErr;
-
-    const oldIds = (oldRows || []).map(r => r.id);
-    let delFailed = false;
-    for (let i = 0; i < oldIds.length; i += 100) {
-      const { error: delErr } = await sb.from('behavior_log').delete().in('id', oldIds.slice(i, i + 100));
-      if (delErr) { console.error('تعذر حذف تقييمات الأسبوع القديمة:', delErr); delFailed = true; break; }
-    }
-
-    // نقاط السلوك الممتاز تُمنح عند أول تقييم للطالب في الأسبوع فقط، حتى لا تتكرر مع كل إعادة حفظ
-    const hadOld = new Set((oldRows || []).map(r => r.student_id));
-    let ptsFailed = 0;
-    for (const [sid, d] of entries) {
-      if (d.score >= 4 && !hadOld.has(sid)) { if ((await addPts(sid, d.score===5?8:4, 'سلوك متميز')) === false) ptsFailed++; }
-    }
-
-    if (delFailed) alert('⚠️ حُفظت التقييمات الجديدة، لكن تعذّر حذف تقييمات الأسبوع السابقة. أعد الحفظ بعد قليل.');
-    else if (ptsFailed) alert(`⚠️ تم حفظ تقييمات ${entries.length} طالب، لكن تعذّر تسجيل نقاط ${ptsFailed} طالب.`);
-    else alert(`✅ تم حفظ تقييمات ${entries.length} طالب`);
+    // استبدال تقييم الأسبوع ومنح نقاطه في القاعدة في عملية واحدة (save_behavior_week):
+    // إما أن يُحفظ كل شيء أو لا يتغير شيء. نقاط السلوك الممتاز لأول تقييم للطالب في الأسبوع فقط.
+    const { error } = await sb.rpc('save_behavior_week', {
+      p_date: date,
+      p_entries: entries.map(([sid, d]) => ({ student_id: sid, score: d.score, notes: d.notes || '' }))
+    });
+    if (error) throw error;
+    alert(`✅ تم حفظ تقييمات ${entries.length} طالب`);
     loadBehavior();
   } catch (e) {
     console.error('تعذر حفظ تقييمات الأسبوع:', e);
@@ -2136,26 +2104,29 @@ async function printAllEvalCards() {
 
 // ===================== POINTS =====================
 function openPts(sid,name) { document.getElementById('pts-sid').value=sid; document.getElementById('pts-sname').value=name; openM('m-points'); }
-let _ptsSaving = false;
+let _ptsSaving = false, _ptsOp = null;
 async function savePts() {
   if (_ptsSaving) return; // نقرة ثانية أثناء الحفظ
   const sid = v('pts-sid'), amt = parseInt(v('pts-amt'));
   if (!sid || !Number.isFinite(amt) || amt === 0) { alert('أدخل عدد النقاط'); return; }
   _ptsSaving = true;
   try {
-    const ok = await addPts(sid, amt, v('pts-reason'));
+    // إعادة المحاولة بالقيم نفسها بعد فشل ظاهر تحمل المعرّف نفسه: إن كانت الأولى وصلت فعلاً فلن تتكرر
+    const reason = v('pts-reason'), key = sid + '|' + amt + '|' + reason;
+    if (!_ptsOp || _ptsOp.key !== key) _ptsOp = { key, id: newOpId() };
+    const ok = await addPts(sid, amt, reason, _ptsOp.id);
     if (ok === false) { alert('❌ تعذّر منح النقاط. تحقق من الاتصال وأعد المحاولة.'); return; }
+    _ptsOp = null;
     closeM('m-points'); loadStudents(); alert('✅ تم منح النقاط');
   } finally { _ptsSaving = false; }
 }
-// تعيد false إن فشل أي جزء (ولا ترمي خطأً، حتى لا يتعطل حفظ الحفظ والمراجعة الذي يستدعيها)
-async function addPts(sid,pts,reason) {
-  const { error } = await sb.from('points_log').insert({ student_id: sid, points: pts, reason, awarded_by: CU.id });
-  if (error) { console.error('تعذر تسجيل النقاط:', error); return false; }
-  const { data, error: readErr } = await sb.from('students').select('total_points').eq('id',sid).single();
-  if (readErr || !data) { console.error('تعذر قراءة مجموع النقاط:', readErr); return false; }
-  const { error: updErr } = await sb.from('students').update({ total_points: (data.total_points||0)+pts }).eq('id',sid);
-  if (updErr) { console.error('تعذر تحديث مجموع النقاط:', updErr); return false; }
+// تعيد false إن فشل المنح (ولا ترمي خطأً، حتى لا يتعطل حفظ الحفظ والمراجعة الذي يستدعيها).
+// السجل والمجموع يُحدَّثان في القاعدة في عملية واحدة (award_points): لا تضيع نقطة عند التزامن.
+// op: معرّف العملية؛ إعادة إرسال العملية نفسها لا تُسجَّل مرتين.
+function newOpId() { try { return crypto.randomUUID(); } catch (e) { return null; } }
+async function addPts(sid,pts,reason,op) {
+  const { error } = await sb.rpc('award_points', { p_student: sid, p_points: pts, p_reason: reason, p_op: op || newOpId() });
+  if (error) { console.error('تعذر منح النقاط:', error); return false; }
   return true;
 }
 
