@@ -11,6 +11,9 @@
 * { margin:0; padding:0; box-sizing:border-box; }
 html, body { width:100%; overflow-x:hidden; }
 #app { width:100%; overflow-x:hidden; }
+/* hidden يجعل الحاوية حاوية تمرير فيتعطل position:sticky للشريط العلوي؛ clip يمنع التمرير الأفقي دون ذلك.
+   المتصفحات التي لا تعرف clip تتجاهل السطر وتبقى على hidden. */
+body, #app { overflow-x:clip; }
 body {
   font-family:'Cairo',sans-serif; background:var(--cream); color:var(--ink); min-height:100vh;
   background-image:
@@ -583,5 +586,12 @@ tbody tr:hover { background:#fbfaf6; }
 /* iPhone: لا يختفي الهيدر وزر القائمة تحت شريط الحالة / الجزيرة الديناميكية */
 .header { box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); height:calc(70px + env(safe-area-inset-top,0px)); }
 @media(max-width:600px){ .header { height:calc(60px + env(safe-area-inset-top,0px)); } .turath-header-actions { top:calc(62px + env(safe-area-inset-top,0px)); } }
+/* شريط التبويبات يبقى تحت الشريط العلوي عند التمرير */
+.nav { position:sticky; top:calc(70px + env(safe-area-inset-top,0px)); z-index:99; }
+@media(max-width:600px){ .nav { top:calc(60px + env(safe-area-inset-top,0px)); } }
+/* خانة التاريخ على iOS لها عرض داخلي يتجاوز بطاقتها */
+.fg input[type="date"], .fg input[type="month"] { -webkit-appearance:none; appearance:none; min-width:0; max-width:100%; min-height:50px; color:var(--ink); }
+/* سجل السلوك: الاسم الطويل ينزل سطراً بدل أن يدفع عمود الملاحظات خارج الشاشة */
+@media(max-width:600px){ #behavior-body td:first-child { white-space:normal; min-width:9.5em; } }
 /* تحسين الاستجابة للمس على الآيفون */
 .nb, .btn, .btn-pri, .mc { touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
