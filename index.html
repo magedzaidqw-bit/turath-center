@@ -1262,6 +1262,12 @@ async function fetchAllRows(makeQuery) {
   // خطأ صريح أفضل من أرقام ناقصة دون تنبيه
   throw new Error('البيانات أكبر من الحد المسموح، تواصل مع الإدارة');
 }
+// مثل fetchAllRows لكن بشكل نتيجة Supabase المعتاد { data, error } ولا ترمي خطأً:
+// تُستعمل في تقارير الفترات (شهر، أسبوع، فترة مختارة) حتى لا تُقتطع النتيجة عند 1000 صف دون تنبيه
+async function pagedRes(makeQuery) {
+  try { return { data: await fetchAllRows(makeQuery), error: null }; }
+  catch (error) { console.error('تعذر جلب البيانات:', error); return { data: null, error }; }
+}
 // تنسيق رقم واتساب: يضيف مفتاح الكويت 965 للرقم المحلي (8 أرقام) ويحذف الصفر/00 من البداية
 function waNum(phone) {
   let n = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -2587,11 +2593,11 @@ async function loadTeacherHome() {
   const weekStartStr = ymdLocal(weekStart);
 
   const [attMonth, memoMonth, behMonth, weekAtt, weekMemo] = await Promise.all([
-    sb.from('attendance').select('student_id,status,date').in('circle_id', circleIds).gte('date', monthStart).lte('date', todayStr),
-    studentIds.length ? sb.from('memorization_log').select('student_id,mastery,verses_count,date').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr) : {data:[]},
-    studentIds.length ? sb.from('behavior_log').select('score,date').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr) : {data:[]},
-    sb.from('attendance').select('status').in('circle_id', circleIds).gte('date', weekStartStr),
-    studentIds.length ? sb.from('memorization_log').select('verses_count').in('student_id', studentIds).gte('date', weekStartStr) : {data:[]}
+    pagedRes(() => sb.from('attendance').select('student_id,status,date').in('circle_id', circleIds).gte('date', monthStart).lte('date', todayStr)),
+    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('student_id,mastery,verses_count,date').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr)) : {data:[]},
+    studentIds.length ? pagedRes(() => sb.from('behavior_log').select('score,date').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr)) : {data:[]},
+    pagedRes(() => sb.from('attendance').select('status').in('circle_id', circleIds).gte('date', weekStartStr)),
+    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('verses_count').in('student_id', studentIds).gte('date', weekStartStr)) : {data:[]}
   ]);
 
   const att = attMonth.data||[], memo = memoMonth.data||[], beh = behMonth.data||[];
@@ -3018,9 +3024,9 @@ async function showDonorReport(donorId, donorName, donorPhone) {
     let memoData=[],behData=[],attData2=[];
     if(studentIds.length){
       const [m,b,a]=await Promise.all([
-        sb.from('memorization_log').select('student_id,surah_from,surah_to,verses_count,mastery,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd).order('date',{ascending:false}),
-        sb.from('behavior_log').select('student_id,score,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd),
-        sb.from('attendance').select('student_id,status,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd)
+        pagedRes(() => sb.from('memorization_log').select('student_id,surah_from,surah_to,verses_count,mastery,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd).order('date',{ascending:false})),
+        pagedRes(() => sb.from('behavior_log').select('student_id,score,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd)),
+        pagedRes(() => sb.from('attendance').select('student_id,status,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd))
       ]);
       memoData=m.data||[]; behData=b.data||[]; attData2=a.data||[];
     }
@@ -4036,9 +4042,9 @@ async function generateWeeklyReport() {
   const studentIds = students.map(s => s.id);
 
   const [attRes, memoRes, behRes] = await Promise.all([
-    sb.from('attendance').select('student_id,status').in('student_id', studentIds).in('circle_id', circleIds).gte('date', startDate).lte('date', endDate),
-    sb.from('memorization_log').select('student_id,mastery,verses_count,surah_from,ayah_from,surah_to,ayah_to').in('student_id', studentIds).gte('date', startDate).lte('date', endDate),
-    sb.from('behavior_log').select('student_id,score').in('student_id', studentIds).gte('date', startDate).lte('date', endDate)
+    pagedRes(() => sb.from('attendance').select('student_id,status').in('student_id', studentIds).in('circle_id', circleIds).gte('date', startDate).lte('date', endDate)),
+    pagedRes(() => sb.from('memorization_log').select('student_id,mastery,verses_count,surah_from,ayah_from,surah_to,ayah_to').in('student_id', studentIds).gte('date', startDate).lte('date', endDate)),
+    pagedRes(() => sb.from('behavior_log').select('student_id,score').in('student_id', studentIds).gte('date', startDate).lte('date', endDate))
   ]);
 
   const att = attRes.data || [];
@@ -4232,10 +4238,10 @@ async function generateMonthlyReport() {
 
   const [attRes, memoRes, reviewRes, behRes] = await Promise.all([
     // نجلب الحضور بـ student_id لكن نضيف فلتر circle_id أيضاً لمنع تسرب بيانات حلقات أخرى
-    studentIds.length ? sb.from('attendance').select('student_id,status').in('student_id', studentIds).in('circle_id', circleIds).gte('date', startDate).lte('date', endDate) : {data:[]},
-    studentIds.length ? sb.from('memorization_log').select('student_id,date,mastery,verses_count,surah_from,ayah_from,surah_to,ayah_to').in('student_id', studentIds).gte('date', startDate).lte('date', endDate) : {data:[]},
-    studentIds.length ? sb.from('review_log').select('student_id,mastery').in('student_id', studentIds).gte('date', startDate).lte('date', endDate) : {data:[]},
-    studentIds.length ? sb.from('behavior_log').select('student_id,score').in('student_id', studentIds).gte('date', startDate).lte('date', endDate) : {data:[]}
+    studentIds.length ? pagedRes(() => sb.from('attendance').select('student_id,status').in('student_id', studentIds).in('circle_id', circleIds).gte('date', startDate).lte('date', endDate)) : {data:[]},
+    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('student_id,date,mastery,verses_count,surah_from,ayah_from,surah_to,ayah_to').in('student_id', studentIds).gte('date', startDate).lte('date', endDate)) : {data:[]},
+    studentIds.length ? pagedRes(() => sb.from('review_log').select('student_id,mastery').in('student_id', studentIds).gte('date', startDate).lte('date', endDate)) : {data:[]},
+    studentIds.length ? pagedRes(() => sb.from('behavior_log').select('student_id,score').in('student_id', studentIds).gte('date', startDate).lte('date', endDate)) : {data:[]}
   ]);
 
   const att = attRes.data || [];
@@ -4581,7 +4587,7 @@ async function openMemoProgress(circleId, period) {
   ]);
   const ids = (students || []).map(x => x.id);
   const { data: logs } = ids.length
-    ? await sb.from('memorization_log').select('student_id,date,surah_from,ayah_from,surah_to,ayah_to,verses_count,mastery').in('student_id', ids).gte('date', from).order('date', { ascending: true })
+    ? await pagedRes(() => sb.from('memorization_log').select('student_id,date,surah_from,ayah_from,surah_to,ayah_to,verses_count,mastery').in('student_id', ids).gte('date', from).order('date', { ascending: true }))
     : { data: [] };
   const word = v => v >= 4.75 ? 'ممتاز' : v >= 4.25 ? 'جيد جداً' : v >= 3 ? 'جيد' : 'يحتاج مراجعة';
   const rows = (students || []).map(st => {
