@@ -10,7 +10,10 @@ function escJs(s){ return String(s ?? '').replace(/[\\'"&<>\r\n\u2028\u2029]/g, 
 // ===== مؤشر التحميل =====
 function showLoading(containerId) {
   const el = document.getElementById(containerId);
-  if (el) el.innerHTML = '<div style="text-align:center;padding:30px;color:var(--mid)"><div style="font-size:28px;margin-bottom:8px">⏳</div><div style="font-size:13px">جارٍ التحميل...</div></div>';
+  if (!el) return;
+  const box = '<div style="text-align:center;padding:30px;color:var(--mid)"><div style="font-size:28px;margin-bottom:8px">⏳</div><div style="font-size:13px">جارٍ التحميل...</div></div>';
+  // داخل جسم جدول لا يصح div مباشرة: يحشره المتصفح في أول عمود
+  el.innerHTML = el.tagName === 'TBODY' ? '<tr><td colspan="99" style="white-space:normal">' + box + '</td></tr>' : box;
 }
 
 // ===== بطاقات الجوال =====
@@ -314,8 +317,20 @@ function goPage(id) {
   const pg = document.getElementById('p-'+id), nb = document.getElementById('nb-'+id);
   if (pg) pg.classList.add('active');
   if (nb) nb.classList.add('active');
+  navReveal(nb);
   try { if (CU && nb) localStorage.setItem('turath_lastpage_' + CU.id, id); } catch(e) {}
   loadPage(id);
+}
+
+// يحرّك شريط التبويبات أفقياً فقط حتى يظهر التبويب المفتوح (لا يحرّك الصفحة)
+function navReveal(nb) {
+  try {
+    const nav = document.getElementById('nav');
+    if (!nav || !nb || !nav.scrollTo) return;
+    const n = nav.getBoundingClientRect(), b = nb.getBoundingClientRect();
+    if (b.left >= n.left && b.right <= n.right) return;
+    nav.scrollTo({ left: nav.scrollLeft + (b.left + b.width / 2) - (n.left + n.width / 2), behavior: 'auto' });
+  } catch (e) {}
 }
 
 function loadPage(id) {
