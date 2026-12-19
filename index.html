@@ -2590,7 +2590,20 @@ async function loadParent() {
 // ===================== سجل الحفظ والمراجعة لولي الأمر =====================
 // قراءة فقط. الصلاحية من القاعدة: ولي الأمر لا يرى إلا سجلات أبنائه (سياستا parent_child_memo و parent_child_review).
 const PLOG_PAGE = 30;
-let _plog = null; // { sid, name, tab, shown, memo, review, error }
+let _plog = null; // { sid, name, tab, period, from, to, shown, memo, review, error }
+const PLOG_PERIODS = [['week', 'هذا الأسبوع'], ['month', 'هذا الشهر'], ['prev', 'الشهر الماضي'], ['q', 'آخر 3 أشهر'], ['all', 'الكل'], ['custom', 'مدة محددة']];
+// حدود المدة [من، إلى] بصيغة YYYY-MM-DD بالتوقيت المحلي. الأسبوع يبدأ الأحد. الفارغ يعني بلا حد.
+function plogBounds(period, todayStr, from, to) {
+  const p = todayStr.split('-').map(Number), f = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const t = new Date(p[0], p[1] - 1, p[2]);
+  if (period === 'week') { const a = new Date(t); a.setDate(a.getDate() - a.getDay()); return [f(a), todayStr]; }
+  if (period === 'month') return [f(new Date(p[0], p[1] - 1, 1)), todayStr];
+  if (period === 'prev') return [f(new Date(p[0], p[1] - 2, 1)), f(new Date(p[0], p[1] - 1, 0))];
+  if (period === 'q') { const a = new Date(t); a.setMonth(a.getMonth() - 3); return [f(a), todayStr]; }
+  if (period === 'custom') return from && to && from > to ? [to, from] : [from || '', to || ''];
+  return ['', ''];
+}
+function plogFilter(rows, b) { return rows.filter(r => (!b[0] || String(r.date) >= b[0]) && (!b[1] || String(r.date) <= b[1])); }
 function plogRange(r) {
   // السورة نفسها: «الملك 25–26». سورتان: «النبأ 1 ← النازعات 14»
   if (r.surah_from && r.surah_from === r.surah_to) {
@@ -2606,10 +2619,10 @@ function plogDate(d) {
   const dt = new Date(+p[0], +p[1] - 1, +p[2]); // تاريخ محلي، لا UTC
   return dt.toLocaleDateString('ar-KW', { weekday: 'long' }) + ' ' + (+p[2]) + '/' + (+p[1]) + '/' + p[0];
 }
-function plogListHtml(rows, kind, shown) {
+function plogListHtml(rows, kind, shown, totalAll) {
   const lbl = { excellent: 'ممتاز', very_good: 'جيد جداً', good: 'جيد', needs_review: 'يحتاج مراجعة', weak: 'ضعيف' };
   const col = { excellent: ['#e3f3e8', '#1d6b3a'], very_good: ['#e0eefb', '#14568f'], good: ['#fdf1d9', '#a66a0c'], needs_review: ['#fdf1d9', '#a66a0c'], weak: ['#fbe4e4', '#a3262b'] };
-  if (!rows.length) return `<div style="text-align:center;color:var(--mid);padding:30px 10px;font-size:13px">لا توجد سجلات ${kind === 'memo' ? 'حفظ' : 'مراجعة'} بعد</div>`;
+  if (!rows.length) return `<div style="text-align:center;color:var(--mid);padding:30px 10px;font-size:13px">${totalAll ? `لا توجد جلسات ${kind === 'memo' ? 'حفظ' : 'مراجعة'} في هذه المدة` : `لا توجد سجلات ${kind === 'memo' ? 'حفظ' : 'مراجعة'} بعد`}</div>`;
   const verses = rows.reduce((t, r) => t + (r.verses_count || 0), 0);
   const head = `<div style="font-size:12px;color:var(--mid);margin-bottom:10px">${rows.length} جلسة${kind === 'memo' ? ' · ' + verses + ' آية' : ''}</div>`;
   const items = rows.slice(0, shown).map(r => {
@@ -2629,21 +2642,28 @@ function plogListHtml(rows, kind, shown) {
 function plogRender() {
   const o = document.getElementById('plog-ov'); if (!o || !_plog) return;
   const tabBtn = (k, t) => `<button onclick="plogTab('${k}')" style="flex:1;padding:9px;border:none;border-radius:10px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;background:${_plog.tab === k ? 'var(--gd)' : '#f0f0f0'};color:${_plog.tab === k ? '#fff' : 'var(--ink)'}">${t}</button>`;
-  const rows = _plog[_plog.tab];
+  const all = _plog[_plog.tab];
+  const rows = all ? plogFilter(all, plogBounds(_plog.period, ymdLocal(new Date()), _plog.from, _plog.to)) : null;
+  const chips = PLOG_PERIODS.map(([k, t]) => `<button onclick="plogPeriod('${k}')" style="border:1px solid ${_plog.period === k ? 'var(--gd)' : '#ccc'};background:${_plog.period === k ? '#e3f3e8' : '#fff'};color:${_plog.period === k ? 'var(--gd)' : 'var(--ink)'};border-radius:14px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">${t}</button>`).join('');
+  const dateInp = (id, val, lbl) => `<label style="flex:1;font-size:11px;color:var(--mid)">${lbl}<input type="date" id="${id}" value="${esc(val)}" onchange="plogDates()" style="width:100%;box-sizing:border-box;border:1.5px solid #ddd;border-radius:10px;padding:7px;font-family:inherit;font-size:13px;margin-top:3px"></label>`;
+  const custom = _plog.period === 'custom' ? `<div style="display:flex;gap:8px;margin-bottom:10px">${dateInp('plog-from', _plog.from, 'من')}${dateInp('plog-to', _plog.to, 'إلى')}</div>` : '';
   const body = _plog.error ? `<div style="text-align:center;color:#a3262b;padding:30px 10px;font-size:13px">❌ تعذّر تحميل السجل. تحقق من الاتصال وأعد المحاولة.</div>`
     : !rows ? `<div style="text-align:center;color:var(--mid);padding:30px 10px;font-size:13px">⏳ جارٍ التحميل...</div>`
-    : plogListHtml(rows, _plog.tab, _plog.shown);
+    : plogListHtml(rows, _plog.tab, _plog.shown, all.length);
   o.firstElementChild.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><strong style="font-size:15px">📖 سجل ${esc(_plog.name)}</strong><button onclick="closeParentLog()" aria-label="إغلاق" style="border:none;background:none;font-size:20px;cursor:pointer">✕</button></div>
     <div style="display:flex;gap:6px;margin-bottom:12px">${tabBtn('memo', 'الحفظ')}${tabBtn('review', 'المراجعة')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>${custom}
     <div id="plog-body">${body}</div>`;
 }
 function plogTab(k) { if (!_plog) return; _plog.tab = k; _plog.shown = PLOG_PAGE; plogRender(); }
+function plogPeriod(k) { if (!_plog) return; _plog.period = k; _plog.shown = PLOG_PAGE; plogRender(); }
+function plogDates() { if (!_plog) return; _plog.from = document.getElementById('plog-from')?.value || ''; _plog.to = document.getElementById('plog-to')?.value || ''; _plog.shown = PLOG_PAGE; plogRender(); }
 function plogMore() { if (!_plog) return; _plog.shown += PLOG_PAGE; plogRender(); }
 function closeParentLog() { const o = document.getElementById('plog-ov'); if (o) o.remove(); _plog = null; }
 async function openParentLog(sid, name) {
   closeParentLog();
-  const st = _plog = { sid, name, tab: 'memo', shown: PLOG_PAGE, memo: null, review: null, error: false };
+  const st = _plog = { sid, name, tab: 'memo', period: 'month', from: '', to: '', shown: PLOG_PAGE, memo: null, review: null, error: false };
   const d = document.createElement('div');
   d.id = 'plog-ov';
   d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:3000;display:flex;align-items:center;justify-content:center;padding:14px';
