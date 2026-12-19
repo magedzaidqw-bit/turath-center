@@ -9,7 +9,8 @@ assert.ok(a > 0 && b > a, 'تعذر استخراج كود السجل');
 const escSrc = core.split('\n').find(l => l.startsWith('function esc('));
 const pa = html.indexOf('async function pagedRes('), pagedSrc = html.slice(pa, html.indexOf('\n}\n', pa) + 3);
 
-function makeEnv({ memo = [], review = [], fail = false, slow = 0 } = {}) {
+// showAll: الاختبارات القديمة ترى «الكل» بعد الفتح؛ اختبارات المدة تُبقي الافتراضي (هذا الشهر). اليوم ثابت: الأحد... السبت 19 ديسمبر 2026
+function makeEnv({ memo = [], review = [], fail = false, slow = 0, showAll = true, today = '2026-12-19' } = {}) {
   const calls = []; let ov = null;
   const sb = { from(table) { const q = { table, cols: '', filters: {} }; calls.push(q);
     const chain = { select(c) { q.cols = c; return chain; }, eq(c, v) { q.filters[c] = v; return chain; }, order() { return chain; },
@@ -20,10 +21,12 @@ function makeEnv({ memo = [], review = [], fail = false, slow = 0 } = {}) {
   const mkEl = () => { const inner = { innerHTML: '' }; return { id: '', style: {}, firstElementChild: inner, set innerHTML(v) {}, addEventListener() {}, remove() { ov = null; } }; };
   const document = { createElement: mkEl, body: { appendChild(d) { ov = d; } }, getElementById: id => id === 'plog-ov' ? ov : null };
   const fetchAllRows = async mk => { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await mk().order('id').range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
-  const g = { sb, document, fetchAllRows, console: { error() {} } };
+  const inputs = {}; const gid = document.getElementById; document.getElementById = id => id in inputs ? { value: inputs[id] } : gid(id);
+  const g = { sb, document, fetchAllRows, ymdLocal: () => today, console: { error() {} } };
   const fns = new Function(...Object.keys(g), escSrc + '\n' + pagedSrc + '\n' + html.slice(a, b) +
-    '; return { openParentLog, closeParentLog, plogTab, plogMore, plogListHtml, plogRange, plogDate, state: () => _plog };')(...Object.values(g));
-  return { ...fns, calls, view: () => ov && ov.firstElementChild.innerHTML };
+    '; return { openParentLog, closeParentLog, plogTab, plogMore, plogPeriod, plogDates, plogBounds, plogFilter, plogListHtml, plogRange, plogDate, state: () => _plog };')(...Object.values(g));
+  const open0 = fns.openParentLog; fns.openParentLog = async (...x) => { await open0(...x); if (showAll && fns.state()) fns.plogPeriod('all'); };
+  return { ...fns, calls, inputs, view: () => ov && ov.firstElementChild.innerHTML };
 }
 const row = (i, extra = {}) => ({ id: 'r' + i, date: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`, surah_from: 'البقرة', ayah_from: i, surah_to: 'البقرة', ayah_to: i + 4, verses_count: 5, mastery: 'excellent', notes: '', created_at: '2026-11-01T10:00:00Z', ...extra });
 let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('✓ ' + name); };
@@ -76,6 +79,45 @@ await ok('فتح سجل ابن آخر أثناء التحميل: لا تختلط
   const e = makeEnv({ memo: [row(1)], slow: 10 });
   const p1 = e.openParentLog('kid-1', 'أحمد'); const p2 = e.openParentLog('kid-2', 'خالد'); await Promise.all([p1, p2]);
   assert.equal(e.state().sid, 'kid-2'); assert.match(e.view(), /سجل خالد/);
+});
+await ok('حدود المدة: الأسبوع يبدأ الأحد، والشهر الماضي كاملاً، وآخر 3 أشهر، وعبور رأس السنة', () => {
+  const e = makeEnv();
+  assert.deepEqual(e.plogBounds('week', '2026-12-19'), ['2026-12-13', '2026-12-19']); // السبت ← الأحد 13
+  assert.deepEqual(e.plogBounds('week', '2026-12-13'), ['2026-12-13', '2026-12-13']); // الأحد نفسه
+  assert.deepEqual(e.plogBounds('month', '2026-12-19'), ['2026-12-01', '2026-12-19']);
+  assert.deepEqual(e.plogBounds('prev', '2026-12-19'), ['2026-11-01', '2026-11-30']);
+  assert.deepEqual(e.plogBounds('prev', '2027-01-05'), ['2026-12-01', '2026-12-31']);
+  assert.deepEqual(e.plogBounds('prev', '2027-03-31'), ['2027-02-01', '2027-02-28']);
+  assert.deepEqual(e.plogBounds('q', '2026-12-19'), ['2026-09-19', '2026-12-19']);
+  assert.deepEqual(e.plogBounds('all', '2026-12-19'), ['', '']);
+  assert.deepEqual(e.plogBounds('custom', '2026-12-19', '2026-12-10', '2026-12-01'), ['2026-12-01', '2026-12-10']); // معكوسة تُصحَّح
+  assert.deepEqual(e.plogBounds('custom', '2026-12-19', '2026-12-01', ''), ['2026-12-01', '']);
+});
+const dated = [row(1, { date: '2026-12-19' }), row(2, { date: '2026-12-13' }), row(3, { date: '2026-12-12' }), row(4, { date: '2026-12-01' }), row(5, { date: '2026-11-30' }), row(6, { date: '2026-11-01' }), row(7, { date: '2026-10-05' }), row(8, { date: '2026-06-01' })];
+const cnt = e => (e.view().match(/border:1px solid #eee/g) || []).length;
+await ok('المدة الافتراضية «هذا الشهر»، والعدد ومجموع الآيات للمدة المختارة فقط', async () => {
+  const e = makeEnv({ memo: dated, showAll: false }); await e.openParentLog('k', 'أحمد');
+  assert.equal(e.state().period, 'month'); assert.equal(cnt(e), 4); assert.match(e.view(), /4 جلسة · 20 آية/);
+});
+await ok('تبديل المدة: أسبوع 2، الشهر الماضي 2، آخر 3 أشهر 7، الكل 8', async () => {
+  const e = makeEnv({ memo: dated, showAll: false }); await e.openParentLog('k', 'أحمد');
+  for (const [k, n] of [['week', 2], ['prev', 2], ['q', 7], ['all', 8], ['month', 4]]) { e.plogPeriod(k); assert.equal(cnt(e), n, k); }
+});
+await ok('مدة محددة: من–إلى شاملة الطرفين، وطرف واحد يكفي', async () => {
+  const e = makeEnv({ memo: dated, showAll: false }); await e.openParentLog('k', 'أحمد');
+  e.plogPeriod('custom'); assert.match(e.view(), /id="plog-from"/); assert.equal(cnt(e), 8); // بلا تواريخ بعد: الكل
+  e.inputs['plog-from'] = '2026-11-30'; e.inputs['plog-to'] = '2026-12-12'; e.plogDates(); assert.equal(cnt(e), 3);
+  e.inputs['plog-to'] = ''; e.plogDates(); assert.equal(cnt(e), 5);
+  e.plogPeriod('month'); assert.doesNotMatch(e.view(), /id="plog-from"/);
+});
+await ok('مدة بلا جلسات: رسالة «في هذه المدة» لا «بعد»، والمدة تبقى عند تبديل التبويب', async () => {
+  const e = makeEnv({ memo: [row(1, { date: '2026-06-01' })], review: [row(2, { date: '2026-12-18' })], showAll: false }); await e.openParentLog('k', 'أحمد');
+  assert.match(e.view(), /لا توجد جلسات حفظ في هذه المدة/);
+  e.plogPeriod('week'); e.plogTab('review'); assert.equal(e.state().period, 'week'); assert.equal(cnt(e), 1);
+});
+await ok('تغيير المدة يعيد العرض إلى أول 30', async () => {
+  const e = makeEnv({ memo: Array.from({ length: 100 }, (_, i) => row(i, { date: '2026-12-10' })), showAll: false }); await e.openParentLog('k', 'أحمد');
+  e.plogMore(); assert.equal(cnt(e), 60); e.plogPeriod('all'); assert.equal(cnt(e), 30);
 });
 await ok('الزر موجود في صفحة ولي الأمر، والكود لا يكتب في الجدولين', () => {
   const lp = html.slice(html.indexOf('async function loadParent() {'), a);
