@@ -75,6 +75,8 @@ function gradeFromMastery(m){ const map={excellent:5,very_good:4.5,good:4,needs_
 
 // ===================== APP INIT =====================
 function initApp() {
+  // جلسة محفوظة: شاشة البداية تغطي التطبيق (z-index 1000) فيظن المستخدم أنه خرج ويدخل من جديد
+  { const _s = document.getElementById('splash'); if (_s) _s.style.display = 'none'; }
   document.getElementById('auth').style.display = 'none';
   document.getElementById('app').style.display = 'block';
   document.getElementById('uname').textContent = CP.full_name;
