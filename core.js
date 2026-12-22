@@ -704,16 +704,16 @@ function buildModals() {
 
   <div class="mo" id="m-quick"><div class="modal" style="max-width:760px"><div class="mh"><h3>⚡ الحضور والحفظ</h3><button class="mc" onclick="quickClose()">✕</button></div>
   <div class="mb">
-    <div class="fgrid">
+    <div class="fgrid qn-keep">
       <div class="fg"><label>الحلقة</label><select id="qk-circle" onchange="quickLoad()"></select></div>
       <div class="fg"><label>التاريخ</label><input type="date" id="qk-date" onchange="quickStatus()"></div>
     </div>
-    <div class="fg"><label>اتجاه الحفظ (يحدّد السورة التالية تلقائياً)</label>
+    <div class="fg qn-keep"><label>اتجاه الحفظ (يحدّد السورة التالية تلقائياً)</label>
       <select id="qk-dir" onchange="quickDirChange()"><option value="desc">تنازلي — نظام المركز: من الناس نحو البقرة (الفلق بعد الناس…)</option><option value="asc">تصاعدي — من الفاتحة (البقرة بعد الفاتحة…)</option></select></div>
     <div style="background:#e3f3e8;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#1d6b3a">
       السورة وآية البداية معبّأتان تلقائياً من آخر نقطة لكل طالب. اكتب فقط آية <strong>"إلى"</strong> لمن حفظ أو راجع، ثم اضغط <strong>حفظ</strong>. يمكنك تسجيل الطلاب على دفعات أثناء الحلقة؛ تبقى الشاشة مفتوحة ويُنزَل من سُجّل له لأسفل القائمة.
     </div>
-    <details style="margin-bottom:10px;border:1.5px dashed var(--gold);border-radius:10px;padding:8px 12px">
+    <details class="qn-keep" style="margin-bottom:10px;border:1.5px dashed var(--gold);border-radius:10px;padding:8px 12px">
       <summary style="cursor:pointer;font-weight:800;font-size:13px">📚 تطبيق نفس المقطع على كل طلاب الحلقة</summary>
       <div style="margin-top:8px">
         <div class="fgrid">
@@ -737,7 +737,10 @@ function buildModals() {
         <button class="btn-pri" id="qk-save" onclick="quickSave()" style="flex:2">💾 حفظ ما أُدخل (والاستمرار)</button>
         <button class="btn btn-o" onclick="quickFinish()" style="flex:1">✅ إنهاء التسجيل</button>
       </div>
+      <button type="button" id="qk-tonew" onclick="qnSwitch(true)" style="display:none;width:100%;margin-top:8px;background:none;border:none;color:var(--gm);font-family:'Cairo',sans-serif;font-weight:700;font-size:13px;text-decoration:underline;cursor:pointer;min-height:40px">الانتقال إلى الشاشة الجديدة</button>
     </div>
+    <button type="button" class="qn-keep qn-only btn btn-o" onclick="qnSwitch(false)">الرجوع إلى الشاشة السابقة</button>
+    <div id="qn" class="qn-part"></div><div id="qn-toast" class="qn-part" role="status"></div><div id="qn-surahs" class="qn-part"></div>
   </div></div></div>
   <div class="mo" id="m-memo"><div class="modal"><div class="mh"><h3 id="memo-title">تسجيل حفظ</h3><button class="mc" onclick="closeM('m-memo')">✕</button></div>
   <div class="mb">

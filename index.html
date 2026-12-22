@@ -26,7 +26,7 @@ window.sentryOnLoad = function () {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 
@@ -150,7 +150,7 @@ window.sentryOnLoad = function () {
 
 <script src="config.js?v=1"></script>
 
-<script src="core.js?v=1"></script>
+<script src="core.js?v=2"></script>
 <script src="admin.js?v=1"></script>
 <script src="weekly-parents.js?v=1"></script>
 <script src="attendance-print.js?v=1"></script>
@@ -271,7 +271,9 @@ async function saveBulkHifz() {
   closeM('m-bulk-hifz'); loadMemo();
 }
 // ===================== التسجيل السريع للحلقة (حفظ + مراجعة لكل الطلاب في شاشة واحدة) =====================
-let _qk = { students: [], last: {}, att: {}, attDb: {}, leave: {}, back: new Set() };
+// خطافات الشاشة الجديدة (quick-new.js): إن لم يُحمَّل الملف تعمل الشاشة السابقة وحدها
+function qnHook(f) { if (typeof window[f] === 'function') window[f](); }
+let _qk = { g: {}, skip: {}, students: [], last: {}, att: {}, attDb: {}, leave: {}, back: new Set() };
 function qkDir() { try { return localStorage.getItem('qk_dir') || 'desc'; } catch(e) { return 'desc'; } }
 function qkNext(surahName, ayahTo, dir) {
   const s = SURAHS.find(x => x.name === surahName);
@@ -280,6 +282,12 @@ function qkNext(surahName, ayahTo, dir) {
   const n = dir === 'desc' ? s.n - 1 : s.n + 1;
   const t = SURAHS.find(x => x.n === n);
   return t ? { surah: t.name, ayah: 1 } : { surah: s.name, ayah: s.v };
+}
+// نقطة البداية المقترحة: ما بعد آخر تسجيل، ومن لا حفظ له يبدأ من أول الاتجاه
+function qkStart(kind, sid, dir) {
+  const last = _qk.last[kind][sid];
+  if (last) return qkNext(last.surah_to, last.ayah_to, dir);
+  return kind === 'hifz' ? { surah: dir === 'desc' ? 'الناس' : 'الفاتحة', ayah: 1 } : null;
 }
 async function openQuick() {
   const sel = document.getElementById('qk-circle');
@@ -290,6 +298,7 @@ async function openQuick() {
   document.getElementById('qk-ap-ts').innerHTML = '<option value="">نفس السورة</option>' + SURAHS.map(x => `<option value="${x.name}">${x.n}. ${x.name}</option>`).join('');
   document.getElementById('qk-rows').innerHTML = '<div style="color:#999;padding:20px;text-align:center">جاري التحميل...</div>';
   openM('m-quick');
+  qnHook('qnOpen');
   let q = sb.from('circles').select('id,name').order('name');
   if (CP.role === 'teacher') q = q.or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id);
   const { data: cs } = await q;
@@ -298,7 +307,7 @@ async function openQuick() {
   if (pre && (cs||[]).some(c => c.id === pre)) sel.value = pre;
   const dr = qkDraftGet();
   if (dr && (cs||[]).some(c => c.id === dr.circle)) { sel.value = dr.circle; if (dr.date) document.getElementById('qk-date').value = dr.date; }
-  if (!(cs||[]).length) { document.getElementById('qk-rows').innerHTML = '<div style="color:#999;padding:20px;text-align:center">لا توجد حلقات</div>'; return; }
+  if (!(cs||[]).length) { document.getElementById('qk-rows').innerHTML = '<div style="color:#999;padding:20px;text-align:center">لا توجد حلقات</div>'; qnHook('qnReady'); return; }
   await quickLoad();
 }
 // ===== مسودة التسجيل السريع: تُحفظ تلقائياً وتُسترجع إن أُغلق التطبيق فجأة (مكالمة، واتساب...) =====
@@ -325,7 +334,7 @@ function qkDraftSave() {
     });
     const att = Object.assign({}, _qk.att);
     if (!Object.keys(data).length && !Object.keys(att).length) { localStorage.removeItem(qkDraftKey()); return; }
-    localStorage.setItem(qkDraftKey(), JSON.stringify({ circle: v('qk-circle'), date: v('qk-date'), ts: Date.now(), data, att }));
+    localStorage.setItem(qkDraftKey(), JSON.stringify({ circle: v('qk-circle'), date: v('qk-date'), ts: Date.now(), data, att, g: _qk.g, skip: _qk.skip }));
   } catch(e) {}
 }
 function qkDraftRestore() {
@@ -333,6 +342,7 @@ function qkDraftRestore() {
   if (!d || d.circle !== v('qk-circle') || d.date !== v('qk-date')) return;
   const set = (id, val) => { const e = document.getElementById(id); if (e && val != null) e.value = val; };
   Object.keys(d.att || {}).forEach(sid => { if (_qk.students.some(x => x.id === sid)) _qk.att[sid] = d.att[sid]; });
+  _qk.g = d.g || {}; _qk.skip = d.skip || {};
   Object.keys(d.data).forEach(sid => {
     if (!_qk.students.some(x => x.id === sid)) return;
     Object.keys(d.data[sid]).forEach(kind => {
@@ -351,11 +361,12 @@ async function quickLoad() {
   const cid = v('qk-circle');
   const box = document.getElementById('qk-rows');
   box.innerHTML = '<div style="color:#999;padding:20px;text-align:center">جاري تحميل الطلاب...</div>';
+  qnHook('qnLoading');
   const { data: studs } = await sb.from('students').select('id,full_name').eq('circle_id', cid).order('full_name');
   _qk.students = studs || [];
   _qk.ready = false;
   _qk.last = { hifz: {}, muraja: {} }; _qk.sess = new Set();
-  _qk.att = {}; _qk.attDb = {}; _qk.leave = {}; _qk.back = new Set();
+  _qk.att = {}; _qk.attDb = {}; _qk.leave = {}; _qk.back = new Set(); _qk.g = {}; _qk.skip = {};
   if (_qk.students.length) {
     const ids = _qk.students.map(s => s.id);
     const get = (tbl) => fetchAllRows(() => sb.from(tbl).select('student_id,surah_to,ayah_to,date,created_at').in('student_id', ids).lte('date', today()).order('date',{ascending:false}).order('created_at',{ascending:false}));
@@ -369,14 +380,12 @@ async function quickLoad() {
 }
 function quickRender() {
   const box = document.getElementById('qk-rows');
-  if (!_qk.students.length) { box.innerHTML = '<div style="color:#999;padding:20px;text-align:center">لا يوجد طلاب في هذه الحلقة</div>'; return; }
+  if (!_qk.students.length) { box.innerHTML = '<div style="color:#999;padding:20px;text-align:center">لا يوجد طلاب في هذه الحلقة</div>'; qnHook('qnReady'); return; }
   const dir = v('qk-dir') || 'asc';
   const opts = '<option value="">—</option>' + SURAHS.map(s => `<option value="${s.name}">${s.n}. ${s.name}</option>`).join('');
   const optsTo = '<option value="">↔ إن انتهى في سورة أخرى، اخترها هنا</option>' + SURAHS.map(s => `<option value="${s.name}">إلى سورة ${s.name}</option>`).join('');
   const block = (kind, sid, label, color) => {
-    const last = _qk.last[kind][sid];
-    let nx = last ? qkNext(last.surah_to, last.ayah_to, dir) : null;
-    if (!last && kind === 'hifz') nx = dir === 'desc' ? { surah: 'الناس', ayah: 1 } : { surah: 'الفاتحة', ayah: 1 };
+    const last = _qk.last[kind][sid], nx = qkStart(kind, sid, dir);
     const lastTxt = last ? `آخر نقطة: ${last.surah_to} ${last.ayah_to}` : 'لا يوجد تسجيل سابق';
     return `<div class="qk-blk" style="border-color:${color}">
       <div class="qk-lbl" style="color:${color}">${label} <small id="qk-last-${kind}-${sid}">${esc(lastTxt)}</small>
@@ -398,7 +407,7 @@ function quickRender() {
   </div>`).join('');
   qkDraftRestore();
   _qk.ready = true;
-  quickStatus();
+  quickStatus().then(() => qnHook('qnReady'));
 }
 // حالة اليوم: من غاب، ومن سُجّل له بالفعل، ومن لم يُسجَّل بعد (لتفادي نسيان طالب سمّع)
 async function quickStatus() {
@@ -454,6 +463,7 @@ function quickMark() {
   });
   const el = document.getElementById('qk-summary');
   if (el) el.innerHTML = `<span style="color:#1d6b3a">✔ ${filled} جاهز</span> · <span style="color:#14568f">${done} سُجّل</span> · <span style="color:#777">${absent} غائب</span> · <span style="color:#8a6d12">${leave} في إجازة</span> · <span style="color:#b45309">${todo} لم يُسجَّل بعد</span>`;
+  qnHook('qnRender');
 }
 function qkSegments(sName, f, tsName, t) {
   const A = SURAHS.find(x => x.name === sName), B = tsName ? SURAHS.find(x => x.name === tsName) : A;
@@ -4771,6 +4781,7 @@ function showReportModal(r) {
 
 
 </script>
+<script src="quick-new.js?v=1"></script>
 
 
 
