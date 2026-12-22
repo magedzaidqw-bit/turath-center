@@ -431,7 +431,7 @@ function buildPages() {
   <div class="page" id="p-memorization">
     <div class="stitle">📖 الحضور والحفظ والمراجعة</div>
     <div style="margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
-      <button class="btn" onclick="openQuick()" style="background:linear-gradient(135deg,#C9A961,#1a5230);color:white;border:none;padding:14px 26px;border-radius:12px;font-family:'Cairo',sans-serif;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)">⚡ تسجيل سريع للحلقة (حفظ + مراجعة)</button>
+      <button class="btn" onclick="openQuick()" style="background:linear-gradient(135deg,#C9A961,#1a5230);color:white;border:none;padding:14px 26px;border-radius:12px;font-family:'Cairo',sans-serif;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)">📖 تسجيل الحفظ والمراجعة والحضور</button>
       <details style="display:inline-block"><summary style="cursor:pointer;font-size:12px;color:var(--mid);padding:8px 6px;font-weight:700">طرق أخرى للتسجيل ▾</summary><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
       <!-- مجموعة الحفظ -->
       <div style="display:inline-flex;gap:4px;background:#e8f5e9;border:1.5px solid #1a5230;border-radius:12px;padding:4px">
@@ -702,7 +702,7 @@ function buildModals() {
     <button type="button" class="btn btn-o btn-sm" id="s-parent-reset" onclick="resetParentPass()" style="display:none;margin-top:10px;width:100%">🔑 إعادة كلمة مرور ولي الأمر إلى الافتراضية</button>
   </div></div></div>
 
-  <div class="mo" id="m-quick"><div class="modal" style="max-width:760px"><div class="mh"><h3>⚡ الحضور والحفظ</h3><button class="mc" onclick="quickClose()">✕</button></div>
+  <div class="mo" id="m-quick"><div class="modal" style="max-width:760px"><div class="mh"><h3>تسجيل الحفظ والمراجعة والحضور</h3><button class="mc" onclick="quickClose()">✕</button></div>
   <div class="mb">
     <div class="fgrid qn-keep">
       <div class="fg"><label>الحلقة</label><select id="qk-circle" onchange="quickLoad()"></select></div>
