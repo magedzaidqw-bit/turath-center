@@ -123,17 +123,20 @@ function qnNext(sid) {
   for (let j = 1; j < L.length; j++) { const s = L[(i + j) % L.length]; if (['todo', 'here'].includes(qnState(s.id))) return qnOpenPad(s.id, 'hifz'); }
   _qn.cur = null; qnRender();
 }
-function qnSnap(sid) {
+function qnSnapOf(sid) {
   const f = {}; ['hifz', 'muraja'].forEach(k => { const e = qnGet(sid, k); f[k] = { s: e.s, f: e.f, t: e.t, ts: e.ts, g: e.g }; });
-  _qn.undo = { sid, f, att: _qk.att[sid], back: _qk.back.has(sid), skip: _qk.skip[sid], cur: _qn.cur && { ..._qn.cur } };
+  return { sid, f, att: _qk.att[sid], back: _qk.back.has(sid), skip: _qk.skip[sid] };
 }
+function qnSnap(...sids) { _qn.undo = { all: sids.map(qnSnapOf), cur: _qn.cur && { ..._qn.cur } }; }
 function qnUndo() {
-  const u = _qn.undo; if (!u) return; _qn.undo = null;
-  ['hifz', 'muraja'].forEach(k => { const { g, ...e } = u.f[k]; qnSet(u.sid, k, e); qnGrade(u.sid, k, g); });
-  if (u.att) _qk.att[u.sid] = u.att; else delete _qk.att[u.sid];
-  if (!u.back) _qk.back.delete(u.sid);
-  if (u.skip) _qk.skip[u.sid] = 1; else delete _qk.skip[u.sid];
-  _qn.cur = u.cur; document.getElementById('qn-toast').style.display = 'none'; quickMark();
+  const undo = _qn.undo; if (!undo) return; _qn.undo = null;
+  undo.all.forEach(u => {
+    ['hifz', 'muraja'].forEach(k => { const { g, ...e } = u.f[k]; qnSet(u.sid, k, e); qnGrade(u.sid, k, g); });
+    if (u.att) _qk.att[u.sid] = u.att; else delete _qk.att[u.sid];
+    if (!u.back) _qk.back.delete(u.sid);
+    if (u.skip) _qk.skip[u.sid] = 1; else delete _qk.skip[u.sid];
+  });
+  _qn.cur = undo.cur; document.getElementById('qn-toast').style.display = 'none'; quickMark();
 }
 function qnClear(sid, kind) {
   const nx = qkStart(kind, sid, v('qk-dir') || 'asc');
@@ -162,6 +165,19 @@ function qnPickGrade(g) {
   qnSnap(sid); qnGrade(sid, kind, g); delete _qk.skip[sid];
   if (_qk.att[sid] === 'absent' || _qk.att[sid] === 'excused') delete _qk.att[sid];
   quickMark(); qnToast(`${qnName(sid)}: ${kind === 'muraja' ? 'مراجعة ' : ''}${qnRange(e)}، ${QN_GR.find(x => x[0] === g)[1]}`, true); qnNext(sid);
+}
+// الحلقة كلها سمّعت المقطع نفسه: مقطع واحد وتقدير واحد لكل الحاضرين. يعيد false في الشاشة السابقة فتكمل بطريقتها
+function qnApplyAll(list, kind, e, g) {
+  if (!qnActive()) return false;
+  if (_qn.saving) return true;
+  if (!g) { alert('اختر التقدير للجميع.'); return true; }
+  const had = list.filter(s => qnGet(s.id, kind).t).length;
+  if (had && !confirm(`كتبت ${QN_K[kind]} من قبل لعدد ${had} من الطلاب ولم يُحفظ بعد.\nهل تستبدله بهذا المقطع؟`)) return true;
+  _qn.cur = null; qnSnap(...list.map(s => s.id));
+  list.forEach(s => { qnSet(s.id, kind, e); qnGrade(s.id, kind, g); delete _qk.skip[s.id]; });
+  document.getElementById('m-quick').classList.remove('qn-cfg');
+  quickMark(); qnToast(`طُبّق على ${list.length} من الطلاب. راجعهم ثم احفظ`, true);
+  return true;
 }
 async function qnSave() {
   if (_qn.saving) return;
