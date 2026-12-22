@@ -167,7 +167,7 @@ function qnPickGrade(g) {
   quickMark(); qnToast(`${qnName(sid)}: ${kind === 'muraja' ? 'مراجعة ' : ''}${qnRange(e)}، ${QN_GR.find(x => x[0] === g)[1]}`, true); qnNext(sid);
 }
 // الحلقة كلها سمّعت المقطع نفسه: مقطع واحد وتقدير واحد لكل الحاضرين. يعيد false في الشاشة السابقة فتكمل بطريقتها
-function qnApplyAll(list, kind, e, g) {
+function qnApplyAll(list, kind, e, g, left) {
   if (!qnActive()) return false;
   if (_qn.saving) return true;
   if (!g) { alert('اختر التقدير للجميع.'); return true; }
@@ -176,7 +176,7 @@ function qnApplyAll(list, kind, e, g) {
   _qn.cur = null; qnSnap(...list.map(s => s.id));
   list.forEach(s => { qnSet(s.id, kind, e); qnGrade(s.id, kind, g); delete _qk.skip[s.id]; });
   document.getElementById('m-quick').classList.remove('qn-cfg');
-  quickMark(); qnToast(`طُبّق على ${list.length} من الطلاب. راجعهم ثم احفظ`, true);
+  quickMark(); qnToast(`طُبّق على ${list.length} من الطلاب${left ? `، وتُرك ${left} سُجّل لهم من قبل` : ''}. راجعهم ثم احفظ`, true);
   return true;
 }
 async function qnSave() {
