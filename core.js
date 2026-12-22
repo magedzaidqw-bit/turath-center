@@ -431,19 +431,7 @@ function buildPages() {
   <div class="page" id="p-memorization">
     <div class="stitle">📖 الحضور والحفظ والمراجعة</div>
     <div style="margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
-      <button class="btn" onclick="openQuick()" style="background:linear-gradient(135deg,#C9A961,#1a5230);color:white;border:none;padding:14px 26px;border-radius:12px;font-family:'Cairo',sans-serif;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)">⚡ تسجيل سريع للحلقة (حفظ + مراجعة)</button>
-      <details style="display:inline-block"><summary style="cursor:pointer;font-size:12px;color:var(--mid);padding:8px 6px;font-weight:700">طرق أخرى للتسجيل ▾</summary><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
-      <!-- مجموعة الحفظ -->
-      <div style="display:inline-flex;gap:4px;background:#e8f5e9;border:1.5px solid #1a5230;border-radius:12px;padding:4px">
-        <button class="btn" onclick="openMemoM('hifz')" style="background:#1a5230;color:white;border:none;padding:8px 14px;border-radius:8px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer">📖 حفظ فردي</button>
-        <button class="btn" onclick="openBulkHifz()" style="background:#2d7a45;color:white;border:none;padding:8px 14px;border-radius:8px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer">📚 حفظ جماعي</button>
-      </div>
-      <!-- مجموعة المراجعة -->
-      <div style="display:inline-flex;gap:4px;background:#e3eefb;border:1.5px solid #14568f;border-radius:12px;padding:4px">
-        <button class="btn" onclick="openMemoM('muraja')" style="background:#14568f;color:white;border:none;padding:8px 14px;border-radius:8px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer">🔄 مراجعة فردية</button>
-        <button class="btn" onclick="openBulkReview()" style="background:#1a6bab;color:white;border:none;padding:8px 14px;border-radius:8px;font-family:'Cairo',sans-serif;font-size:13px;font-weight:700;cursor:pointer">🔁 مراجعة جماعية</button>
-      </div>
-      </div></details>
+      <button class="btn" onclick="openQuick()" style="background:linear-gradient(135deg,#C9A961,#1a5230);color:white;border:none;padding:14px 26px;border-radius:12px;font-family:'Cairo',sans-serif;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)">📖 تسجيل الحفظ والمراجعة والحضور</button>
       <select id="memo-circle" class="btn-o" onchange="loadMemo()" style="min-width:140px"><option value="">جميع الحلقات</option></select>
     </div>
     <div class="card"><div class="ch"><h3>سجل الحفظ والمراجعة</h3><button class="btn btn-o btn-sm" onclick="printMemoHistory()">🖨️ طباعة كشف الحلقة</button></div><div class="cb"><div class="tw"><table id="memo-body-table"><thead><tr><th>الطالب</th><th>النوع</th><th>من</th><th>إلى</th><th>الآيات</th><th>الإتقان</th><th>التاريخ</th><th>إجراءات</th></tr></thead><tbody id="memo-body"></tbody></table></div></div></div>
@@ -702,7 +690,7 @@ function buildModals() {
     <button type="button" class="btn btn-o btn-sm" id="s-parent-reset" onclick="resetParentPass()" style="display:none;margin-top:10px;width:100%">🔑 إعادة كلمة مرور ولي الأمر إلى الافتراضية</button>
   </div></div></div>
 
-  <div class="mo" id="m-quick"><div class="modal" style="max-width:760px"><div class="mh"><h3>⚡ الحضور والحفظ</h3><button class="mc" onclick="quickClose()">✕</button></div>
+  <div class="mo" id="m-quick"><div class="modal" style="max-width:760px"><div class="mh"><h3>تسجيل الحفظ والمراجعة والحضور</h3><button class="mc" onclick="quickClose()">✕</button></div>
   <div class="mb">
     <div class="fgrid qn-keep">
       <div class="fg"><label>الحلقة</label><select id="qk-circle" onchange="quickLoad()"></select></div>
@@ -714,7 +702,7 @@ function buildModals() {
       السورة وآية البداية معبّأتان تلقائياً من آخر نقطة لكل طالب. اكتب فقط آية <strong>"إلى"</strong> لمن حفظ أو راجع، ثم اضغط <strong>حفظ</strong>. يمكنك تسجيل الطلاب على دفعات أثناء الحلقة؛ تبقى الشاشة مفتوحة ويُنزَل من سُجّل له لأسفل القائمة.
     </div>
     <details class="qn-keep" style="margin-bottom:10px;border:1.5px dashed var(--gold);border-radius:10px;padding:8px 12px">
-      <summary style="cursor:pointer;font-weight:800;font-size:13px">📚 تطبيق نفس المقطع على كل طلاب الحلقة</summary>
+      <summary style="cursor:pointer;font-weight:800;font-size:13px">📚 الحلقة كلها سمّعت المقطع نفسه</summary>
       <div style="margin-top:8px">
         <div class="fgrid">
           <div class="fg"><label>النوع</label><select id="qk-ap-kind"><option value="hifz">📖 حفظ</option><option value="muraja">🔄 مراجعة</option></select></div>
@@ -724,9 +712,12 @@ function buildModals() {
           <div class="fg"><label>من آية</label><input type="number" id="qk-ap-f" min="1" value="1"></div>
           <div class="fg"><label>إلى سورة (اتركها فارغة إن كانت نفسها)</label><select id="qk-ap-ts"></select></div>
         </div>
-        <div class="fg"><label>إلى آية</label><input type="number" id="qk-ap-t" min="1"></div>
+        <div class="fgrid">
+          <div class="fg"><label>إلى آية</label><input type="number" id="qk-ap-t" min="1"></div>
+          <div class="fg"><label>التقدير للجميع</label><select id="qk-ap-g"><option value="">اختر التقدير</option><option value="excellent">ممتاز</option><option value="very_good">جيد جداً</option><option value="good">جيد</option><option value="weak">ضعيف</option></select></div>
+        </div>
         <button class="btn btn-o" onclick="quickApplyAll()">تطبيق على الجميع</button>
-        <small style="display:block;margin-top:6px;color:var(--mid)">يملأ الحقول لكل الطلاب، وبعدها يمكنك تعديل أي طالب أو مسح آية "إلى" لمن لم يحضر.</small>
+        <small style="display:block;margin-top:6px;color:var(--mid)">سجّل الغائبين أولاً، فلا يُطبَّق عليهم. وبعد التطبيق يمكنك تعديل أي طالب، ثم اضغط حفظ.</small>
       </div>
     </details>
     <div id="qk-summary" style="position:sticky;top:0;z-index:2;background:#fff;padding:8px 4px;border-bottom:1px solid var(--gray2);font-size:13px;font-weight:700;margin-bottom:8px"></div>

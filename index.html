@@ -150,7 +150,7 @@ window.sentryOnLoad = function () {
 
 <script src="config.js?v=1"></script>
 
-<script src="core.js?v=2"></script>
+<script src="core.js?v=3"></script>
 <script src="admin.js?v=1"></script>
 <script src="weekly-parents.js?v=1"></script>
 <script src="attendance-print.js?v=1"></script>
@@ -272,7 +272,7 @@ async function saveBulkHifz() {
 }
 // ===================== التسجيل السريع للحلقة (حفظ + مراجعة لكل الطلاب في شاشة واحدة) =====================
 // خطافات الشاشة الجديدة (quick-new.js): إن لم يُحمَّل الملف تعمل الشاشة السابقة وحدها
-function qnHook(f) { if (typeof window[f] === 'function') window[f](); }
+function qnHook(f, ...a) { if (typeof window[f] === 'function') return window[f](...a); }
 let _qk = { g: {}, skip: {}, students: [], last: {}, att: {}, attDb: {}, leave: {}, back: new Set() };
 function qkDir() { try { return localStorage.getItem('qk_dir') || 'desc'; } catch(e) { return 'desc'; } }
 function qkNext(surahName, ayahTo, dir) {
@@ -495,13 +495,20 @@ function quickCnt(kind, sid) {
   el.style.color = '#1d6b3a';
 }
 function quickApplyAll() {
-  const kind = v('qk-ap-kind'), sName = v('qk-ap-s'), f = parseInt(v('qk-ap-f')), t = parseInt(v('qk-ap-t')), ts = v('qk-ap-ts');
+  const kind = v('qk-ap-kind'), sName = v('qk-ap-s'), f = parseInt(v('qk-ap-f')), t = parseInt(v('qk-ap-t')), ts = v('qk-ap-ts'), g = v('qk-ap-g');
   if (!qkSegments(sName, f, ts, t)) { alert('⛔ تحقق من المقطع: السورة وآية البداية وآية النهاية.'); return; }
-  _qk.students.forEach(st => {
+  // الغائب ومن في إجازة لا يُطبَّق عليهما، وإلا رفض الحفظ الدفعة كلها
+  const here = _qk.students.filter(st => !['absent', 'excused'].includes(qkStatus(st.id)) && !qkOnLeave(st.id));
+  // ومن حُفظ له النوع نفسه في هذا التاريخ يُترك، وإلا أُضيف له سجل ثانٍ ونقاط ثانية
+  const list = here.filter(st => _qk.last[kind][st.id]?.date !== v('qk-date')), left = here.length - list.length;
+  if (!list.length) { alert(left ? 'لا يوجد من يُطبَّق عليه: كل الحاضرين سُجّل لهم في هذا التاريخ.' : 'لا يوجد طالب حاضر يُطبَّق عليه المقطع.'); return; }
+  if (qnHook('qnApplyAll', list, kind, { s: sName, f, ts, t }, g, left)) return;
+  list.forEach(st => {
     document.getElementById(`qk-${kind}-s-${st.id}`).value = sName;
     document.getElementById(`qk-${kind}-f-${st.id}`).value = f;
     document.getElementById(`qk-${kind}-ts-${st.id}`).value = ts;
     document.getElementById(`qk-${kind}-t-${st.id}`).value = t;
+    if (g) document.getElementById(`qk-${kind === 'hifz' ? 'mh' : 'mm'}-${st.id}`).value = g;
     quickCnt(kind, st.id);
   });
   quickMark();
@@ -4781,7 +4788,7 @@ function showReportModal(r) {
 
 
 </script>
-<script src="quick-new.js?v=1"></script>
+<script src="quick-new.js?v=2"></script>
 
 
 
