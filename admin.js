@@ -43,12 +43,12 @@ async function loadDashExtra() {
       const cid = stuCircle[a.student_id]; if (!cid) return;
       if (!last[cid] || a.date > last[cid]) last[cid] = a.date;
       if (a.date > lastDay) lastDay = a.date;
-      if (a.date >= from7) { const o = (w[cid] = w[cid] || { p: 0, t: 0 }); if (['present','absent','excused'].includes(a.status)) { o.t++; if (a.status === 'present') o.p++; } }
+      if (a.date >= from7) { const o = (w[cid] = w[cid] || { p: 0, t: 0 }); if (['present','absent'].includes(a.status)) { o.t++; if (a.status === 'present') o.p++; } }
     });
     // آخر يوم دوام
     let ld = { p: 0, a: 0, e: 0 };
     att.forEach(a => { if (a.date !== lastDay || !stuCircle[a.student_id]) return; if (a.status === 'present') ld.p++; else if (a.status === 'absent') ld.a++; else if (a.status === 'excused') ld.e++; });
-    const ldT = ld.p + ld.a + ld.e, ldPct = ldT ? Math.round(ld.p / ldT * 100) : 0;
+    const ldT = ld.p + ld.a + ld.e, ldPct = attRateOf(ld.p, ld.a);
     // ما يحتاج انتباه
     const items = [];
     const cap = c => c.max_students || 15;
@@ -84,7 +84,7 @@ async function loadDashExtra() {
       <div class="card" style="margin-bottom:14px"><div class="ch"><h3>⚠️ يحتاج انتباهك الآن</h3></div><div class="cb">${attnHtml}</div></div>
       <div class="card" style="margin-bottom:14px"><div class="ch"><h3>📅 الحضور في آخر يوم دوام (${dayLbl})</h3></div><div class="cb">
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <div style="font-size:34px;font-weight:900;color:${ldPct >= 85 ? '#1d6b3a' : ldPct >= 70 ? '#b8932f' : '#a3262b'}">${ldT ? ldPct + '%' : '—'}</div>
+          <div style="font-size:34px;font-weight:900;color:${ldPct >= 85 ? '#1d6b3a' : ldPct >= 70 ? '#b8932f' : '#a3262b'}">${attPct(ldPct)}</div>
           <div style="font-size:13px;line-height:2">✔ حاضر: <b>${ld.p}</b> &nbsp; ✖ غائب: <b>${ld.a}</b> &nbsp; ◐ بعذر: <b>${ld.e}</b></div></div></div></div>
       <div class="card" style="margin-bottom:14px"><div class="ch"><h3>🕌 الحلقات: العدد والحضور</h3></div><div class="cb">
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px">${cards || '<div class="empty"><p>لا توجد بيانات</p></div>'}</div></div></div>`;
@@ -485,16 +485,7 @@ function calcTotalVerses() {
   const toSurah = SURAHS.find(s => s.name === st);
   if (!fromSurah || !toSurah) return;
   
-  let total = 0;
-  if (fromSurah.n === toSurah.n) {
-    total = at - af + 1;
-  } else {
-    total += fromSurah.v - af + 1;
-    for (let i = fromSurah.n + 1; i < toSurah.n; i++) {
-      total += SURAHS[i-1].v;
-    }
-    total += at;
-  }
+  const total = countVerses(sf, af, st, at);
   const el = document.getElementById('memo-v');
   if (el && total > 0) el.value = total;
 }

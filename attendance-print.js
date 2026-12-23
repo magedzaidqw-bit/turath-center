@@ -229,7 +229,7 @@ async function printMemoHistory() {
     const bg = i%2===0 ? '#fff' : '#f5f2ea';
 
     const hCell = h
-      ? `${esc(h.surah_from)} (${h.ayah_from}) — ${esc(h.surah_to)} (${h.ayah_to})<br><small style="color:#999">${h.verses_count||0} آية | ${h.date}</small>`
+      ? `${esc(h.surah_from)} (${h.ayah_from}) — ${esc(h.surah_to)} (${h.ayah_to})<br><small style="color:#999">${recVerses(h)} آية | ${h.date}</small>`
       : '—';
     const hGrade = h ? (mAr[h.mastery] || '—') : '—';
 

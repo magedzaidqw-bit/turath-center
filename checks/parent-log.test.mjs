@@ -7,6 +7,9 @@ const html = read('index.html'), core = read('core.js');
 const a = html.indexOf('const PLOG_PAGE = 30;'), b = html.indexOf('// ===================== TEACHER HOME');
 assert.ok(a > 0 && b > a, 'تعذر استخراج كود السجل');
 const escSrc = core.split('\n').find(l => l.startsWith('function esc('));
+// تعريف الآيات الموحّد وجدول السور من الكود نفسه
+const va = html.indexOf('function verseSegments('), versesSrc = html.slice(va, html.indexOf('function editMemoFillVerses', va));
+const admin = read('admin.js'), sa = admin.indexOf('const SURAHS = ['), surahsSrc = admin.slice(sa, admin.indexOf('];', sa) + 2);
 const pa = html.indexOf('async function pagedRes('), pagedSrc = html.slice(pa, html.indexOf('\n}\n', pa) + 3);
 
 // showAll: الاختبارات القديمة ترى «الكل» بعد الفتح؛ اختبارات المدة تُبقي الافتراضي (هذا الشهر). اليوم ثابت: الأحد... السبت 19 ديسمبر 2026
@@ -23,11 +26,12 @@ function makeEnv({ memo = [], review = [], fail = false, slow = 0, showAll = tru
   const fetchAllRows = async mk => { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await mk().order('id').range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
   const inputs = {}; const gid = document.getElementById; document.getElementById = id => id in inputs ? { value: inputs[id] } : gid(id);
   const g = { sb, document, fetchAllRows, ymdLocal: () => today, console: { error() {} } };
-  const fns = new Function(...Object.keys(g), escSrc + '\n' + pagedSrc + '\n' + html.slice(a, b) +
+  const fns = new Function(...Object.keys(g), escSrc + '\n' + surahsSrc + '\n' + versesSrc + '\n' + pagedSrc + '\n' + html.slice(a, b) +
     '; return { openParentLog, closeParentLog, plogTab, plogMore, plogPeriod, plogDates, plogBounds, plogFilter, plogListHtml, plogRange, plogDate, state: () => _plog };')(...Object.values(g));
   const open0 = fns.openParentLog; fns.openParentLog = async (...x) => { await open0(...x); if (showAll && fns.state()) fns.plogPeriod('all'); };
   return { ...fns, calls, inputs, view: () => ov && ov.firstElementChild.innerHTML };
 }
+// المقاطع متداخلة (1–5 ثم 2–6 ...): المجموع بلا تكرار
 const row = (i, extra = {}) => ({ id: 'r' + i, date: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`, surah_from: 'البقرة', ayah_from: i, surah_to: 'البقرة', ayah_to: i + 4, verses_count: 5, mastery: 'excellent', notes: '', created_at: '2026-11-01T10:00:00Z', ...extra });
 let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('✓ ' + name); };
 
@@ -53,7 +57,7 @@ await ok('الترتيب: الأحدث أولاً', async () => {
 });
 await ok('العرض: العدد ومجموع الآيات والتقدير والملاحظة، والتبويب يبدّل للمراجعة', async () => {
   const e = makeEnv({ memo: [row(1, { notes: 'أحسنت' }), row(2, { mastery: 'weak' })], review: [row(3, { mastery: 'good', verses_count: undefined })] }); await e.openParentLog('k', 'أحمد');
-  let v = e.view(); assert.match(v, /2 جلسة · 10 آية/); assert.match(v, /ممتاز/); assert.match(v, /ضعيف/); assert.match(v, /أحسنت/); assert.match(v, /سجل أحمد/);
+  let v = e.view(); assert.match(v, /2 جلسة · 6 آية/); assert.match(v, /ممتاز/); assert.match(v, /ضعيف/); assert.match(v, /أحسنت/); assert.match(v, /سجل أحمد/);
   e.plogTab('review'); v = e.view(); assert.match(v, /1 جلسة/); assert.doesNotMatch(v, /آية/); assert.match(v, /جيد/);
 });
 await ok('سجل طويل: 30 أولاً ثم «عرض المزيد»، ولا يُقطع عند 1000 صف', async () => {
@@ -97,7 +101,7 @@ const dated = [row(1, { date: '2026-12-19' }), row(2, { date: '2026-12-13' }), r
 const cnt = e => (e.view().match(/border:1px solid #eee/g) || []).length;
 await ok('المدة الافتراضية «هذا الشهر»، والعدد ومجموع الآيات للمدة المختارة فقط', async () => {
   const e = makeEnv({ memo: dated, showAll: false }); await e.openParentLog('k', 'أحمد');
-  assert.equal(e.state().period, 'month'); assert.equal(cnt(e), 4); assert.match(e.view(), /4 جلسة · 20 آية/);
+  assert.equal(e.state().period, 'month'); assert.equal(cnt(e), 4); assert.match(e.view(), /4 جلسة · 8 آية/);
 });
 await ok('تبديل المدة: أسبوع 2، الشهر الماضي 2، آخر 3 أشهر 7، الكل 8', async () => {
   const e = makeEnv({ memo: dated, showAll: false }); await e.openParentLog('k', 'أحمد');

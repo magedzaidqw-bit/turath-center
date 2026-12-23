@@ -151,9 +151,9 @@ window.sentryOnLoad = function () {
 <script src="config.js?v=1"></script>
 
 <script src="core.js?v=3"></script>
-<script src="admin.js?v=2"></script>
+<script src="admin.js?v=3"></script>
 <script src="weekly-parents.js?v=1"></script>
-<script src="attendance-print.js?v=1"></script>
+<script src="attendance-print.js?v=2"></script>
 <script>
 // ===================== MEMORIZATION =====================
 async function openBulkReview() {
@@ -232,10 +232,7 @@ function calcBulkVerses() {
   const sf=document.getElementById('bulk-sf')?.value, af=document.getElementById('bulk-af')?.value;
   const st=document.getElementById('bulk-st')?.value, at=document.getElementById('bulk-at')?.value;
   if (sf&&af&&st&&at) {
-    const si=SURAHS.findIndex(s=>s.name===sf), ei=SURAHS.findIndex(s=>s.name===st);
-    if (si<0||ei<0) return;
-    let total = si===ei ? Math.max(0,parseInt(at)-parseInt(af)+1) : SURAHS[si].v-parseInt(af)+1;
-    if (si!==ei) { for(let i=si+1;i<ei;i++) total+=SURAHS[i].v; total+=parseInt(at); }
+    const total = countVerses(sf, parseInt(af), st, parseInt(at));
     document.getElementById('bulk-v').value = total;
   }
 }
@@ -767,34 +764,60 @@ function renderMemoMobile(combined) {
         </div>
       </div>`).join('') + '</div>';
   } else {
-    b.innerHTML = combined.length ? combined.map(m=>`<tr><td><strong>${esc(m.students?.full_name)||'—'}</strong></td><td><span class="badge ${m._t==='حفظ'?'bp':'br'}">${m._t}</span></td><td>${esc(m.surah_from)} (${m.ayah_from||1})</td><td>${esc(m.surah_to)} (${m.ayah_to||1})</td><td>${m._t==='حفظ'?m.verses_count||0:'—'}</td><td>${mb(m.mastery)}</td><td>${m.date}</td><td><button class="btn btn-o btn-sm" onclick="editMemoLog('${m._tbl}','${m.id}')">✏️</button> <button class="btn btn-r btn-sm" onclick="delMemoLog('${m._tbl}','${m.id}')">حذف</button></td></tr>`).join('') : emptyRow(8,'لا توجد سجلات');
+    b.innerHTML = combined.length ? combined.map(m=>`<tr><td><strong>${esc(m.students?.full_name)||'—'}</strong></td><td><span class="badge ${m._t==='حفظ'?'bp':'br'}">${m._t}</span></td><td>${esc(m.surah_from)} (${m.ayah_from||1})</td><td>${esc(m.surah_to)} (${m.ayah_to||1})</td><td>${m._t==='حفظ'?recVerses(m):'—'}</td><td>${mb(m.mastery)}</td><td>${m.date}</td><td><button class="btn btn-o btn-sm" onclick="editMemoLog('${m._tbl}','${m.id}')">✏️</button> <button class="btn btn-r btn-sm" onclick="delMemoLog('${m._tbl}','${m.id}')">حذف</button></td></tr>`).join('') : emptyRow(8,'لا توجد سجلات');
   }
 }
 async function delMemoLog(tbl, id) { if(!confirm('حذف هذا السجل؟'))return; const { error } = await sb.from(tbl).delete().eq('id',id); if (error) { alert('❌ لم يُحذف السجل: ' + error.message); return; } loadMemo(); }
 
 let _editMemoTbl = null, _editMemoId = null;
-// عدد الآيات الفعلية (بدون تكرار): إذا سُجّل المقطع نفسه عدة مرات لا يُحسب إلا مرة واحدة
+// ===== تعريف واحد لعدد الآيات ونسبة الحضور في كل الشاشات والتقارير =====
+// مقاطع المدى سورةً سورة [رقم السورة، من، إلى]. يصح في الاتجاهين: نحو الناس، ومن الناس نحو البقرة
+function verseSegments(sf, af, st, at) {
+  const a = SURAHS.find(s => s.name === sf), b = SURAHS.find(s => s.name === st);
+  if (!a || !b || !af || !at) return [];
+  if (a.n === b.n) return at >= af ? [[a.n, af, at]] : [];
+  const segs = [[a.n, af, a.v]], step = b.n > a.n ? 1 : -1;
+  for (let n = a.n + step; n !== b.n; n += step) segs.push([n, 1, SURAHS[n-1].v]);
+  segs.push([b.n, 1, at]);
+  return segs;
+}
+function countVerses(sf, af, st, at) {
+  return verseSegments(sf, af, st, at).reduce((t, [, x, y]) => t + y - x + 1, 0);
+}
+// آيات سجل واحد من مداه المكتوب، وإن غاب المدى فمن العدد المخزَّن
+function recVerses(m) {
+  return countVerses(m.surah_from, m.ayah_from, m.surah_to, m.ayah_to) || m.verses_count || 0;
+}
+// سجل واحد يتجاوز جزءاً كاملاً (جزء عمّ 564 آية) خطأ إدخال في الغالب: لا يدخل المجاميع حتى يُراجَع
+const MAX_REC_VERSES = 600;
+const isOversized = m => recVerses(m) > MAX_REC_VERSES;
+// آيات طالب واحد بلا تكرار: المقطع المعاد يُحسب مرة واحدة
 function uniqueVerses(recs) {
   const seen = new Set(); let extra = 0;
   (recs||[]).forEach(m => {
-    const a = SURAHS.find(x => x.name === m.surah_from), b = SURAHS.find(x => x.name === m.surah_to);
-    if (!a || !b || !m.ayah_from || !m.ayah_to || b.n < a.n || (a.n === b.n && m.ayah_to < m.ayah_from)) { extra += (m.verses_count||0); return; }
-    for (let n = a.n; n <= b.n; n++) {
-      const st = n === a.n ? m.ayah_from : 1;
-      const en = n === b.n ? m.ayah_to : SURAHS[n-1].v;
-      for (let k = st; k <= en; k++) seen.add(n + ':' + k);
-    }
+    if (isOversized(m)) return;
+    const segs = verseSegments(m.surah_from, m.ayah_from, m.surah_to, m.ayah_to);
+    if (!segs.length) { extra += (m.verses_count||0); return; }
+    segs.forEach(([n, x, y]) => { for (let k = x; k <= y; k++) seen.add(n + ':' + k); });
   });
   return seen.size + extra;
 }
-function countVerses(sf, af, st, at) {
-  const a = SURAHS.find(s => s.name === sf), b = SURAHS.find(s => s.name === st);
-  if (!a || !b || !af || !at) return 0;
-  if (a.n === b.n) return at - af + 1;
-  let t = a.v - af + 1;
-  for (let i = a.n + 1; i < b.n; i++) t += SURAHS[i-1].v;
-  return t + at;
+// مجموع عدة طلاب: كل طالب تُحسب آياته بلا تكرار ثم تُجمع (يلزم student_id في السجلات)
+function totalUniqueVerses(recs) {
+  const by = {};
+  (recs||[]).forEach(m => { (by[m.student_id] ||= []).push(m); });
+  return Object.values(by).reduce((t, l) => t + uniqueVerses(l), 0);
 }
+// تنبيه داخل البرنامج بالسجلات المستبعدة من المجموع
+function oversizedNote(recs) {
+  const n = (recs||[]).filter(isOversized).length;
+  return n ? `<div style="background:#fff4dc;color:#8a5a00;border:1px solid #f0d28a;border-radius:12px;padding:10px 14px;margin:12px 0;font-size:13px;font-weight:700">⚠️ ${n === 1 ? 'سجل حفظ واحد' : n + ' سجلات حفظ'} بعدد آيات كبير جداً، لم يدخل في المجموع. راجع السورة والآية فيه.</div>` : '';
+}
+// نسبة الحضور = حاضر ÷ (حاضر + غائب). «بعذر» لا يُحسب غياباً ويُعرض وحده. null إن لم يوجد حضور ولا غياب
+function attRateOf(present, absent) {
+  return present + absent > 0 ? Math.round(present / (present + absent) * 100) : null;
+}
+const attPct = rate => rate == null ? '—' : rate + '%';
 function editMemoFillVerses(verseId, surahId, selected) {
   const sSel = document.getElementById(surahId), vSel = document.getElementById(verseId);
   const max = parseInt(sSel.options[sSel.selectedIndex]?.dataset?.verses) || 0;
@@ -2248,11 +2271,11 @@ async function loadTop3() {
     const memoScore = memo?.length ? memo.reduce((sum,m)=>sum+gradeFromMastery(m.mastery),0)/memo.length : 0;
     const present   = att?.filter(a=>a.status==='present').length || 0;
     const absent    = att?.filter(a=>a.status==='absent').length  || 0;
-    const attScore  = att?.length ? (present / att.length) * 5 : 0;
+    const attScore  = present + absent ? (present / (present + absent)) * 5 : 0; // «بعذر» لا يُحسب غياباً
     const behScore  = beh?.length ? beh.reduce((sum,b)=>sum+b.score,0)/beh.length : 0;
     const total     = memoScore + attScore + behScore;
 
-    scored.push({ student: s, memoScore, attScore, behScore, total, present, absent, totalAtt: att?.length||0 });
+    scored.push({ student: s, memoScore, attScore, behScore, total, present, absent, totalAtt: present + absent });
   }
   scored.sort((a,b) => b.total - a.total);
   _top3AllScored = scored;
@@ -2443,52 +2466,32 @@ async function loadParent() {
     const todayStr = ymdLocal(now);
     const monthName = now.toLocaleDateString('ar-KW',{month:'long',year:'numeric'});
 
-    const [attRes, memoRes, behRes, allAttRes] = await Promise.all([
+    const [attRes, memoRes, behRes, allAttRes, lastMemoRes] = await Promise.all([
       sb.from('attendance').select('status,date').eq('student_id', s.id).gte('date', monthStart).lte('date', todayStr).order('date',{ascending:false}),
-      sb.from('memorization_log').select('*').eq('student_id', s.id).order('date',{ascending:false}).limit(10),
-      sb.from('behavior_log').select('*').eq('student_id', s.id).order('date',{ascending:false}).limit(10),
-      sb.from('attendance').select('status').eq('student_id', s.id)
+      sb.from('memorization_log').select('*').eq('student_id', s.id).gte('date', monthStart).lte('date', todayStr).order('date',{ascending:false}),
+      sb.from('behavior_log').select('*').eq('student_id', s.id).gte('date', monthStart).lte('date', todayStr),
+      sb.from('attendance').select('status').eq('student_id', s.id),
+      sb.from('memorization_log').select('*').eq('student_id', s.id).order('date',{ascending:false}).order('created_at',{ascending:false}).limit(1)
     ]);
 
     const att = attRes.data||[], memo = memoRes.data||[], beh = behRes.data||[], allAtt = allAttRes.data||[];
     const present = att.filter(a=>a.status==='present').length;
     const absent  = att.filter(a=>a.status==='absent').length;
     const excused = att.filter(a=>a.status==='excused').length;
-    const totalAtt = present+absent+excused;
-    const attRate = totalAtt ? Math.round(present/totalAtt*100) : 0;
+    const attRate = attRateOf(present, absent);
     const totalPresent = allAtt.filter(a=>a.status==='present').length;
     const totalAbsent  = allAtt.filter(a=>a.status==='absent').length;
-    const totalVerses  = memo.reduce((t,m)=>t+(m.verses_count||0),0);
+    const totalVerses  = uniqueVerses(memo);
     const behAvg = beh.length ? (beh.reduce((t,b)=>t+b.score,0)/beh.length).toFixed(1) : null;
-    const attColor = attRate>=80?'#1d6b3a':attRate>=60?'#a66a0c':'#a3262b';
+    const attColor = attRate==null?'#8a8470':attRate>=80?'#1d6b3a':attRate>=60?'#a66a0c':'#a3262b';
     const photo = `<div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,var(--gd),#1f5c38);display:flex;align-items:center;justify-content:center;font-size:36px;border:3px solid var(--gold)">🧒</div>`;
 
     // آخر الغيابات
     const absences = att.filter(a=>a.status!=='present').slice(0,3);
 
     // آخر سجل حفظ
-    const lastMemo = memo[0];
+    const lastMemo = lastMemoRes.data?.[0];
     const masteryAr = {excellent:'ممتاز ⭐',very_good:'جيد جداً 👍',good:'جيد ✓',needs_review:'يحتاج مراجعة 🔄',weak:'ضعيف ⚠️'};
-
-    // جلب فرسان الحلقة
-    const { data: circleTop } = await sb.from('students')
-      .select('id,full_name,total_points')
-      .eq('circle_id', s.circle_id)
-      .order('total_points', {ascending:false})
-      .limit(3);
-    const medals = ['🥇','🥈','🥉'];
-    const studentRank = (circleTop||[]).findIndex(cs=>cs.id===s.id);
-    const heroesHtml = circleTop?.length ? `
-      <div style="background:white;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:var(--shadow-sm)">
-        <div style="font-size:13px;font-weight:700;color:var(--gd);margin-bottom:12px">🏆 فرسان الحلقة — ${esc(s.circles?.name)||''}</div>
-        ${circleTop.map((cs,i) => `
-          <div style="display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;margin-bottom:6px;background:${cs.id===s.id?'#e8f5e9':'#fafafa'};border:${cs.id===s.id?'1.5px solid #1d6b3a':'1.5px solid #f0f0f0'}">
-            <div>${svgMedal(i,30)}</div>
-            <div style="flex:1;font-size:14px;font-weight:700;color:${cs.id===s.id?'#1d6b3a':'var(--ink)'}">${esc(cs.full_name)}${cs.id===s.id?' 👈':''}</div>
-            <div style="font-size:15px;font-weight:900;color:var(--gold)">⭐ ${cs.total_points||0}</div>
-          </div>`).join('')}
-        ${studentRank>=0 ? `<div style="text-align:center;margin-top:8px;font-size:12px;color:var(--mid)">ترتيب ${esc(s.full_name.split(' ')[0])} في الحلقة: <strong style="color:var(--gd)">#${studentRank+1}</strong></div>` : ''}
-      </div>` : '';
 
     html += `
     <!-- بطاقة الطالب الرئيسية -->
@@ -2517,9 +2520,9 @@ async function loadParent() {
       <div style="font-size:12px;color:var(--mid);font-weight:700;margin-bottom:10px;padding-right:4px">📊 إحصائيات ${monthName}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
         <div style="background:white;border-radius:16px;padding:14px;text-align:center;box-shadow:var(--shadow-sm);border-bottom:3px solid ${attColor}">
-          <div style="font-size:26px;font-weight:900;color:${attColor}">${attRate}%</div>
+          <div style="font-size:26px;font-weight:900;color:${attColor}">${attPct(attRate)}</div>
           <div style="font-size:10px;color:var(--mid);margin-top:4px">نسبة الحضور</div>
-          <div style="font-size:10px;color:var(--mid)">${present}✓ ${absent}✗</div>
+          <div style="font-size:10px;color:var(--mid)">${present}✓ ${absent}✗${excused ? ` ${excused} بعذر` : ''}</div>
         </div>
         <div style="background:white;border-radius:16px;padding:14px;text-align:center;box-shadow:var(--shadow-sm);border-bottom:3px solid #14568f">
           <div style="font-size:26px;font-weight:900;color:#14568f">${totalVerses}</div>
@@ -2541,7 +2544,7 @@ async function loadParent() {
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <div>
           <div style="font-size:15px;font-weight:700;color:var(--ink)">${esc(lastMemo.surah_from)} ← ${esc(lastMemo.surah_to)}</div>
-          <div style="font-size:12px;color:var(--mid);margin-top:3px">${lastMemo.verses_count||0} آية | ${lastMemo.date}</div>
+          <div style="font-size:12px;color:var(--mid);margin-top:3px">${recVerses(lastMemo)} آية | ${lastMemo.date}</div>
         </div>
         <span style="background:${lastMemo.mastery==='excellent'?'#e3f3e8':lastMemo.mastery==='very_good'?'#e0eefb':(lastMemo.mastery==='good'||lastMemo.mastery==='needs_review')?'#fdf1d9':'#fbe4e4'};color:${lastMemo.mastery==='excellent'?'#1d6b3a':lastMemo.mastery==='very_good'?'#14568f':(lastMemo.mastery==='good'||lastMemo.mastery==='needs_review')?'#a66a0c':'#a3262b'};padding:6px 14px;border-radius:50px;font-size:12px;font-weight:700">
           ${masteryAr[lastMemo.mastery]||lastMemo.mastery}
@@ -2551,7 +2554,7 @@ async function loadParent() {
     </div>` : `
     <div style="background:white;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:var(--shadow-sm);text-align:center;color:var(--mid)">
       <div style="font-size:24px;opacity:0.3">📖</div>
-      <div style="font-size:12px;margin-top:6px">لا توجد سجلات حفظ هذا الشهر</div>
+      <div style="font-size:12px;margin-top:6px">لا توجد سجلات حفظ بعد</div>
     </div>`}
 
     <!-- سجل الحضور الأخير -->
@@ -2608,8 +2611,7 @@ async function loadParent() {
       📖 سجل الحفظ والمراجعة
     </button>
 
-    <!-- فرسان الحلقة -->
-    ${heroesHtml}`;
+    <!-- فرسان الحلقة -->`;
   }
 
   content.innerHTML = html;
@@ -2651,7 +2653,7 @@ function plogListHtml(rows, kind, shown, totalAll) {
   const lbl = { excellent: 'ممتاز', very_good: 'جيد جداً', good: 'جيد', needs_review: 'يحتاج مراجعة', weak: 'ضعيف' };
   const col = { excellent: ['#e3f3e8', '#1d6b3a'], very_good: ['#e0eefb', '#14568f'], good: ['#fdf1d9', '#a66a0c'], needs_review: ['#fdf1d9', '#a66a0c'], weak: ['#fbe4e4', '#a3262b'] };
   if (!rows.length) return `<div style="text-align:center;color:var(--mid);padding:30px 10px;font-size:13px">${totalAll ? `لا توجد جلسات ${kind === 'memo' ? 'حفظ' : 'مراجعة'} في هذه المدة` : `لا توجد سجلات ${kind === 'memo' ? 'حفظ' : 'مراجعة'} بعد`}</div>`;
-  const verses = rows.reduce((t, r) => t + (r.verses_count || 0), 0);
+  const verses = uniqueVerses(rows);
   const head = `<div style="font-size:12px;color:var(--mid);margin-bottom:10px">${rows.length} جلسة${kind === 'memo' ? ' · ' + verses + ' آية' : ''}</div>`;
   const items = rows.slice(0, shown).map(r => {
     const c = col[r.mastery];
@@ -2660,7 +2662,7 @@ function plogListHtml(rows, kind, shown, totalAll) {
         <div style="font-size:14px;font-weight:700;color:var(--ink)">${esc(plogRange(r))}</div>
         ${c ? `<span style="background:${c[0]};color:${c[1]};padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;white-space:nowrap">${lbl[r.mastery]}</span>` : ''}
       </div>
-      <div style="font-size:11px;color:var(--mid);margin-top:4px">${esc(plogDate(r.date))}${kind === 'memo' && r.verses_count ? ' · ' + r.verses_count + ' آية' : ''}</div>
+      <div style="font-size:11px;color:var(--mid);margin-top:4px">${esc(plogDate(r.date))}${kind === 'memo' && recVerses(r) ? ' · ' + recVerses(r) + ' آية' : ''}</div>
       ${r.notes ? `<div style="margin-top:6px;font-size:12px;color:var(--mid);padding:6px 8px;background:var(--gray);border-radius:8px">💬 ${esc(r.notes)}</div>` : ''}
     </div>`;
   }).join('');
@@ -2736,10 +2738,10 @@ async function loadTeacherHome() {
 
   const [attMonth, memoMonth, behMonth, weekAtt, weekMemo] = await Promise.all([
     pagedRes(() => sb.from('attendance').select('student_id,status,date').in('circle_id', circleIds).gte('date', monthStart).lte('date', todayStr)),
-    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('student_id,mastery,verses_count,date').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr)) : {data:[]},
+    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('student_id,mastery,verses_count,date,surah_from,ayah_from,surah_to,ayah_to').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr)) : {data:[]},
     studentIds.length ? pagedRes(() => sb.from('behavior_log').select('score,date').in('student_id', studentIds).gte('date', monthStart).lte('date', todayStr)) : {data:[]},
     pagedRes(() => sb.from('attendance').select('status').in('circle_id', circleIds).gte('date', weekStartStr)),
-    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('verses_count').in('student_id', studentIds).gte('date', weekStartStr)) : {data:[]}
+    studentIds.length ? pagedRes(() => sb.from('memorization_log').select('student_id,verses_count,surah_from,ayah_from,surah_to,ayah_to').in('student_id', studentIds).gte('date', weekStartStr)) : {data:[]}
   ]);
 
   const att = attMonth.data||[], memo = memoMonth.data||[], beh = behMonth.data||[];
@@ -2747,12 +2749,11 @@ async function loadTeacherHome() {
   const absent  = att.filter(a=>a.status==='absent').length;
   const excused = att.filter(a=>a.status==='excused').length;
   const totalAtt = present+absent+excused;
-  const attRate = totalAtt ? Math.round(present/totalAtt*100) : 0;
-  const totalVerses = memo.reduce((s,m)=>s+(m.verses_count||0),0);
+  const attRate = attRateOf(present, absent);
   const behAvg = beh.length ? (beh.reduce((s,b)=>s+b.score,0)/beh.length).toFixed(1) : 0;
   const weekPresent = weekAtt.data?.filter(a=>a.status==='present').length||0;
   const weekAbsent  = weekAtt.data?.filter(a=>a.status==='absent').length||0;
-  const weekVerses  = weekMemo.data?.reduce((s,m)=>s+(m.verses_count||0),0)||0;
+  const weekVerses  = totalUniqueVerses(weekMemo.data);
 
   // مستويات الإتقان
   const masteryCount = {
@@ -2765,7 +2766,7 @@ async function loadTeacherHome() {
 
   // تحذير الفجوة
   const hasNoAtt  = totalAtt === 0;
-  const hasNoMemo = totalVerses === 0;
+  const hasNoMemo = memo.length === 0;
   const hasNoBeh  = beh.length === 0;
   const monthName = now.toLocaleDateString('ar-KW',{month:'long',year:'numeric'});
 
@@ -2784,7 +2785,7 @@ async function loadTeacherHome() {
           </div>
           <div style="flex:1">
             <div style="font-size:12px;opacity:0.6;margin-bottom:4px">نسبة الحضور هذا الشهر</div>
-            <div style="font-size:22px;font-weight:900;color:${attRate>=80?'#6ee89a':attRate>=60?'#fcd98a':'#ff9a9a'}">${attRate}%</div>
+            <div style="font-size:22px;font-weight:900;color:${attRate==null?'#fff':attRate>=80?'#6ee89a':attRate>=60?'#fcd98a':'#ff9a9a'}">${attPct(attRate)}</div>
           </div>
         </div>
       </div>
@@ -2802,6 +2803,7 @@ async function loadTeacherHome() {
       <div style="margin-top:6px;font-size:11px;opacity:0.7">الرسوم البيانية ستظهر فارغة — أدخل البيانات لتكتمل الصورة</div>
     </div>` : ''}
 
+    ${oversizedNote(memo)}
     <!-- إحصائيات هذا الأسبوع -->
     <div class="sgrid" style="margin:12px 0">
       <div class="sc"><div class="si">📅</div><div><div class="sn">${weekPresent}</div><div class="sl">حضور هذا الأسبوع</div></div></div>
@@ -2823,7 +2825,8 @@ async function loadTeacherHome() {
         ${!hasNoAtt ? `<div style="padding:0 10px 8px;display:flex;gap:4px;justify-content:center;flex-wrap:wrap">
           <span class="badge be" style="font-size:10px">✓${present}</span>
           <span class="badge ba" style="font-size:10px">✗${absent}</span>
-          <span class="badge bg" style="font-size:10px">${attRate}%</span>
+          ${excused ? `<span class="badge bex" style="font-size:10px">~${excused} بعذر</span>` : ''}
+          <span class="badge bg" style="font-size:10px">${attPct(attRate)}</span>
         </div>` : ''}
       </div>
 
@@ -2949,15 +2952,15 @@ async function sendWeeklyReportWA() {
     // نستثني الطالب الغائب طوال الأسبوع بالكامل — لا داعي لإرسال تقرير فارغ لا يحتوي أي بيانات
     if (present === 0) { excludedAbsent++; continue; }
 
-    const { data: memo } = await sb.from('memorization_log').select('surah_from,surah_to,verses_count,mastery').eq('student_id', s.id).gte('date', weekStartStr).lte('date', todayStr);
+    const { data: memo } = await sb.from('memorization_log').select('surah_from,ayah_from,surah_to,ayah_to,verses_count,mastery').eq('student_id', s.id).gte('date', weekStartStr).lte('date', todayStr);
     const { data: beh }  = await sb.from('behavior_log').select('score').eq('student_id', s.id).gte('date', weekStartStr).lte('date', todayStr);
 
     const absent  = att?.filter(a=>a.status==='absent').length||0;
     const excused = att?.filter(a=>a.status==='excused').length||0;
-    const verses  = memo?.reduce((s,m)=>s+(m.verses_count||0),0)||0;
+    const verses  = uniqueVerses(memo);
     const behAvg  = beh?.length ? (beh.reduce((s,b)=>s+b.score,0)/beh.length).toFixed(1) : '—';
     const memoSummary = memo?.length
-      ? memo.map(m=>`• من ${m.surah_from} إلى ${m.surah_to} (${m.verses_count} آية) — ${m.mastery==='excellent'?'ممتاز':m.mastery==='very_good'?'جيد جداً':(m.mastery==='good')?'جيد':m.mastery==='needs_review'?'يحتاج مراجعة':'ضعيف'}`).join('\n')
+      ? memo.map(m=>`• من ${m.surah_from} إلى ${m.surah_to} (${recVerses(m)} آية) — ${m.mastery==='excellent'?'ممتاز':m.mastery==='very_good'?'جيد جداً':(m.mastery==='good')?'جيد':m.mastery==='needs_review'?'يحتاج مراجعة':'ضعيف'}`).join('\n')
       : '• لم يُسجَّل حفظ هذا الأسبوع';
 
     const msg =
@@ -3008,14 +3011,24 @@ ${memoSummary}
 async function fetchCircleStats(circleIds, from, to) {
   const { data, error } = await sb.rpc('circle_stats', { p_circles: circleIds, p_from: from || null, p_to: to || null });
   if (error) { console.error('circle_stats:', error); return null; }
+  // «بعذر» والآيات بلا تكرار يُحسبان هنا: دالة القاعدة تعدّ «بعذر» ضمن المجموع وتجمع المكرر
+  const period = q => { q = q.in('students.circle_id', circleIds); if (from) q = q.gte('date', from); if (to) q = q.lt('date', to); return q; };
+  const [exc, memo] = await Promise.all([
+    pagedRes(() => period(sb.from('attendance').select('id,students!inner(circle_id)').eq('status', 'excused'))),
+    pagedRes(() => period(sb.from('memorization_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,verses_count,students!inner(circle_id)')))
+  ]);
+  if (exc.error || memo.error) return null;
+  const excused = {}, recs = {};
+  exc.data.forEach(r => { const c = r.students.circle_id; excused[c] = (excused[c] || 0) + 1; });
+  memo.data.forEach(r => { (recs[r.students.circle_id] ||= []).push(r); });
   const map = {};
   (data||[]).forEach(r => {
     const n = k => Number(r[k]) || 0;
     map[r.circle_id] = {
-      attRate: n('att_total') ? Math.round(n('att_present') / n('att_total') * 100) : 0,
+      attRate: attRateOf(n('att_present'), n('att_total') - n('att_present') - (excused[r.circle_id] || 0)),
       memoAvg: n('memo_count') ? n('memo_grade_sum') / n('memo_count') : 0,
       behAvg:  n('beh_count')  ? n('beh_sum') / n('beh_count') : 0,
-      verses: n('verses')
+      verses: totalUniqueVerses(recs[r.circle_id])
     };
   });
   return map;
@@ -3140,7 +3153,7 @@ async function showDonorReport(donorId, donorName, donorPhone) {
   if (!links?.length) { body.innerHTML = emptyDiv('🕌','لا توجد حلقات مرتبطة بهذا المتبرع'); return; }
 
   let totalStudents=0, totalVerses=0, totalPresent=0, totalAbsent=0, totalExcused=0;
-  let allMemo=[], allBeh=[];
+  let allMemo=[], allBeh=[], chartMemo=[];
   const circlesData=[];
 
   // الشهر المختار
@@ -3166,13 +3179,15 @@ async function showDonorReport(donorId, donorName, donorPhone) {
     let memoData=[],behData=[],attData2=[];
     if(studentIds.length){
       const [m,b,a]=await Promise.all([
-        pagedRes(() => sb.from('memorization_log').select('student_id,surah_from,surah_to,verses_count,mastery,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd).order('date',{ascending:false})),
+        pagedRes(() => sb.from('memorization_log').select('student_id,surah_from,ayah_from,surah_to,ayah_to,verses_count,mastery,date').in('student_id',studentIds).gte('date',months[0].start).lte('date',monthEnd).order('date',{ascending:false})),
         pagedRes(() => sb.from('behavior_log').select('student_id,score,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd)),
         pagedRes(() => sb.from('attendance').select('student_id,status,date').in('student_id',studentIds).gte('date',monthStart).lte('date',monthEnd))
       ]);
-      memoData=m.data||[]; behData=b.data||[]; attData2=a.data||[];
+      if(m.error||b.error||a.error){ body.innerHTML=emptyDiv('⚠️','تعذر تحميل بيانات التقرير، حاول مرة أخرى'); return; }
+      chartMemo=[...chartMemo,...m.data]; // آخر 6 أشهر للرسم، والشهر المختار وحده لبقية التقرير
+      memoData=m.data.filter(r=>r.date>=monthStart); behData=b.data||[]; attData2=a.data||[];
     }
-    const verses=memoData.reduce((s,m)=>s+(m.verses_count||0),0);
+    const verses=totalUniqueVerses(memoData);
     const present=attData2.filter(a=>a.status==='present').length;
     const absent=attData2.filter(a=>a.status==='absent').length;
     const excused=attData2.filter(a=>a.status==='excused').length;
@@ -3182,9 +3197,9 @@ async function showDonorReport(donorId, donorName, donorPhone) {
   }
 
   const totalAtt=totalPresent+totalAbsent+totalExcused;
-  const attRate=totalAtt?Math.round(totalPresent/totalAtt*100):0;
+  const attRate=attRateOf(totalPresent,totalAbsent);
   const behAvg=allBeh.length?(allBeh.reduce((s,b)=>s+b.score,0)/allBeh.length).toFixed(1):'—';
-  const monthlyVerses=months.map(m=>allMemo.filter(r=>r.date>=m.start&&r.date<=m.end).reduce((s,r)=>s+(r.verses_count||0),0));
+  const monthlyVerses=months.map(m=>totalUniqueVerses(chartMemo.filter(r=>r.date>=m.start&&r.date<=m.end)));
   const masteryCount={
     excellent:allMemo.filter(m=>m.mastery==='excellent').length,
     very_good:allMemo.filter(m=>m.mastery==='very_good').length,
@@ -3195,7 +3210,7 @@ async function showDonorReport(donorId, donorName, donorPhone) {
   const monthName = new Date(selYear, selMonth-1, 1).toLocaleDateString('ar-KW',{month:'long',year:'numeric'});
   document.getElementById('donor-report-title').textContent = `تقرير المتبرع: ${donorName} — ${monthName}`;
 
-  let html=`
+  let html=`${oversizedNote(chartMemo)}
   <div style="background:linear-gradient(135deg,var(--gd),#1f5c38);border-radius:18px;padding:24px;color:white;text-align:center;margin-bottom:20px">
     <div style="font-size:32px;margin-bottom:8px">💚</div>
     <div style="font-family:'Amiri',serif;font-size:18px;color:var(--gold3);margin-bottom:12px;font-weight:700">بفضل تبرعكم الكريم — ${monthName}</div>
@@ -3207,7 +3222,7 @@ async function showDonorReport(donorId, donorName, donorPhone) {
   </div>
   <div class="sgrid" style="margin-bottom:20px">
     <div class="sc"><div class="si">🎓</div><div><div class="sn">${totalStudents}</div><div class="sl">طالب مستفيد</div></div></div>
-    <div class="sc" style="border-color:#1d6b3a"><div class="si" style="background:#e3f3e8">📅</div><div><div class="sn">${attRate}%</div><div class="sl">نسبة الحضور</div></div></div>
+    <div class="sc" style="border-color:#1d6b3a"><div class="si" style="background:#e3f3e8">📅</div><div><div class="sn">${attPct(attRate)}</div><div class="sl">نسبة الحضور</div></div></div>
     <div class="sc" style="border-color:#14568f"><div class="si" style="background:#e0eefb">📖</div><div><div class="sn">${totalVerses.toLocaleString()}</div><div class="sl">آية محفوظة</div></div></div>
     <div class="sc" style="border-color:var(--gold)"><div class="si" style="background:#fdf1d9">🌟</div><div><div class="sn">${behAvg}</div><div class="sl">متوسط السلوك /5</div></div></div>
   </div>
@@ -3234,7 +3249,7 @@ async function showDonorReport(donorId, donorName, donorPhone) {
 
   for(const cd of circlesData){
     const {circle,students,memoData,behData,attData2,verses,present,absent}=cd;
-    const sAttRate=(present+absent+cd.excused)?Math.round(present/(present+absent+cd.excused)*100):0;
+    const sAttRate=attRateOf(present,absent);
     const sBehAvg=behData.length?(behData.reduce((s,b)=>s+b.score,0)/behData.length).toFixed(1):'—';
     const attColor=sAttRate>=80?'be':sAttRate>=60?'br':'bw';
     const studentsRows=(students||[]).map(s=>{
@@ -3243,20 +3258,21 @@ async function showDonorReport(donorId, donorName, donorPhone) {
       const sAtt=attData2.filter(a=>a.student_id===s.id);
       const sPresent=sAtt.filter(a=>a.status==='present').length;
       const sAbsent=sAtt.filter(a=>a.status==='absent').length;
-      const sVerses=sMemo.reduce((t,m)=>t+(m.verses_count||0),0);
+      const sVerses=uniqueVerses(sMemo);
       const sSBehAvg=sBeh.length?(sBeh.reduce((t,b)=>t+b.score,0)/sBeh.length).toFixed(1):'—';
-      const sRate=(sPresent+sAbsent)?Math.round(sPresent/(sPresent+sAbsent)*100):0;
+      const sRate=attRateOf(sPresent,sAbsent), sExcused=sAtt.filter(a=>a.status==='excused').length;
       const sc=sRate>=80?'be':sRate>=60?'br':'bw';
-      return `<tr><td><strong>${esc(s.full_name)}</strong></td><td><span class="badge ${sc}">${sRate}%</span> (${sPresent}✓ ${sAbsent}✗)</td><td>${sVerses} آية (${sMemo.length} جلسة)</td><td>${sSBehAvg}/5</td></tr>`;
+      return `<tr><td><strong>${esc(s.full_name)}</strong></td><td><span class="badge ${sc}">${attPct(sRate)}</span> (${sPresent}✓ ${sAbsent}✗${sExcused?` ${sExcused} بعذر`:''})</td><td>${sVerses} آية (${sMemo.length} جلسة)</td><td>${sSBehAvg}/5</td></tr>`;
     }).join('');
     html+=`<div class="report-card" style="margin-bottom:16px">
-      <div class="report-card-head"><h3>🕌 ${esc(circle.name)}</h3><span style="color:var(--gold3);font-size:13px">المحفظ: ${esc(circle.teacher_name)||'—'} | <span class="badge ${attColor}">${sAttRate}% حضور</span></span></div>
+      <div class="report-card-head"><h3>🕌 ${esc(circle.name)}</h3><span style="color:var(--gold3);font-size:13px">المحفظ: ${esc(circle.teacher_name)||'—'} | <span class="badge ${attColor}">${attPct(sAttRate)} حضور</span></span></div>
       <div class="report-section">
         <div class="stat-row">
           <div class="stat-box"><div class="num">${students?.length||0}</div><div class="lbl">طالب</div></div>
-          <div class="stat-box"><div class="num">${sAttRate}%</div><div class="lbl">الحضور</div></div>
+          <div class="stat-box"><div class="num">${attPct(sAttRate)}</div><div class="lbl">الحضور</div></div>
           <div class="stat-box"><div class="num">${present}</div><div class="lbl">حاضر</div></div>
           <div class="stat-box"><div class="num">${absent}</div><div class="lbl">غائب</div></div>
+          <div class="stat-box"><div class="num">${cd.excused}</div><div class="lbl">بعذر</div></div>
           <div class="stat-box"><div class="num">${verses}</div><div class="lbl">آية</div></div>
           <div class="stat-box"><div class="num">${sBehAvg}</div><div class="lbl">السلوك</div></div>
         </div>
@@ -3283,19 +3299,18 @@ async function showDonorReport(donorId, donorName, donorPhone) {
     circles: circlesData.map(cd => ({
       name: cd.circle.name,
       teacher: cd.circle.teacher_name || '—',
-      attRate: (cd.present+cd.absent) ? Math.round(cd.present/(cd.present+cd.absent)*100) : 0,
+      attRate: attRateOf(cd.present, cd.absent),
       students: (cd.students||[]).map(s => {
         const sMemo = cd.memoData.filter(m=>m.student_id===s.id);
         const sBeh  = cd.behData.filter(b=>b.student_id===s.id);
         const sAtt  = cd.attData2.filter(a=>a.student_id===s.id);
         const present = sAtt.filter(a=>a.status==='present').length;
         const absent  = sAtt.filter(a=>a.status==='absent').length;
-        const totalA  = present+absent;
         return {
           name: s.full_name,
           present, absent,
-          attRate: totalA ? Math.round(present/totalA*100) : 0,
-          verses: sMemo.reduce((t,m)=>t+(m.verses_count||0),0),
+          attRate: attRateOf(present, absent),
+          verses: uniqueVerses(sMemo),
           sessions: sMemo.length,
           beh: sBeh.length ? (sBeh.reduce((t,b)=>t+b.score,0)/sBeh.length).toFixed(1) : '—'
         };
@@ -3379,7 +3394,7 @@ function printDonorReport(donorName) {
     <div style="border:2px solid #C9A961;border-radius:14px;padding:18px;margin-bottom:18px;background:#fffdf5">
       <div style="background:linear-gradient(135deg,#0a1e12,#1a5230);color:white;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center">
         <span style="font-size:14px;font-weight:800">🕌 ${esc(c.name)}</span>
-        <span style="font-size:12px;opacity:0.85">المحفظ: ${esc(c.teacher)} | الحضور: ${c.attRate}%</span>
+        <span style="font-size:12px;opacity:0.85">المحفظ: ${esc(c.teacher)} | الحضور: ${attPct(c.attRate)}</span>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:11.5px">
         <thead><tr style="background:#0a1e12">
@@ -3391,7 +3406,7 @@ function printDonorReport(donorName) {
         <tbody>
           ${(c.students||[]).map((s,i) => `<tr style="page-break-inside:avoid;background:${i%2===0?'#f9f9f9':'white'}">
             <td style="padding:7px 10px;border:1px solid #ddd;font-weight:600">${esc(s.name)}</td>
-            <td style="padding:7px 10px;border:1px solid #ddd;text-align:center;color:${s.attRate>=80?'#1d6b3a':s.attRate>=60?'#a66a0c':'#a3262b'};font-weight:700">${s.attRate}%</td>
+            <td style="padding:7px 10px;border:1px solid #ddd;text-align:center;color:${s.attRate>=80?'#1d6b3a':s.attRate>=60?'#a66a0c':'#a3262b'};font-weight:700">${attPct(s.attRate)}</td>
             <td style="padding:7px 10px;border:1px solid #ddd;text-align:center">${s.verses} آية (${s.sessions} جلسة)</td>
             <td style="padding:7px 10px;border:1px solid #ddd;text-align:center">${s.beh}/5</td>
           </tr>`).join('')}
@@ -3437,7 +3452,7 @@ function printDonorReport(donorName) {
         <div style="font-size:11px;color:#1d6b3a;font-weight:700;margin-top:4px">🎓 طالب مستفيد</div>
       </div>
       <div style="background:linear-gradient(135deg,#e3f2fd,#bbdefb);border:2px solid #14568f;border-radius:12px;padding:14px;text-align:center">
-        <div style="font-size:32px;font-weight:900;color:#0a1e12">${data.attRate||0}%</div>
+        <div style="font-size:32px;font-weight:900;color:#0a1e12">${attPct(data.attRate)}</div>
         <div style="font-size:11px;color:#14568f;font-weight:700;margin-top:4px">📅 نسبة الحضور</div>
       </div>
       <div style="background:linear-gradient(135deg,#fff8e1,#ffecb3);border:2px solid #C9A961;border-radius:12px;padding:14px;text-align:center">
@@ -3646,7 +3661,7 @@ async function generateAchievementCard() {
   ]);
   const [attRes, memoRes, reviewRes, behRes] = await Promise.all([
     sb.from('attendance').select('status').eq('student_id', sid).gte('date', startDate).lte('date', endDate),
-    sb.from('memorization_log').select('mastery,verses_count,surah_to').eq('student_id', sid).gte('date', startDate).lte('date', endDate).order('date', {ascending:false}),
+    sb.from('memorization_log').select('mastery,verses_count,surah_from,ayah_from,surah_to,ayah_to').eq('student_id', sid).gte('date', startDate).lte('date', endDate).order('date', {ascending:false}),
     sb.from('review_log').select('id').eq('student_id', sid).gte('date', startDate).lte('date', endDate),
     sb.from('behavior_log').select('score').eq('student_id', sid).gte('date', startDate).lte('date', endDate)
   ]);
@@ -3655,8 +3670,8 @@ async function generateAchievementCard() {
   const present = att.filter(a=>a.status==='present').length;
   const absent = att.filter(a=>a.status==='absent').length;
   const totalAtt = present+absent;
-  const attRate = totalAtt ? Math.round(present/totalAtt*100) : 0;
-  const verses = memo.reduce((t,m)=>t+(m.verses_count||0),0);
+  const attRate = attRateOf(present, absent) ?? 0;
+  const verses = uniqueVerses(memo);
   const reviewSessions = review.length;
   const behAvg = beh.length ? (beh.reduce((t,b)=>t+b.score,0)/beh.length).toFixed(1) : null;
   const lastMemo = memo[0];
@@ -3969,9 +3984,9 @@ async function loadSupCompare() {
   const circleStats = (circles||[]).map(circle => {
     const count = (studsRes.data||[]).filter(s => s.circle_id === circle.id).length;
     const x = stats[circle.id] || {};
-    const attRate = x.attRate || 0, memoAvg = x.memoAvg || 0, behAvg = x.behAvg || 0, totalVerses = x.verses || 0;
+    const attRate = x.attRate ?? null, memoAvg = x.memoAvg || 0, behAvg = x.behAvg || 0, totalVerses = x.verses || 0;
     // المجموع من 15 = الحضور (من 5) + الحفظ (من 5) + السلوك (من 5) — نفس معادلة الفرسان
-    const total = attRate/100*5 + memoAvg + behAvg;
+    const total = (attRate||0)/100*5 + memoAvg + behAvg;
     return { circle, count, attRate, memoAvg, behAvg, totalVerses, total };
   });
   // الحلقة التي يقل عدد طلابها عن الحد الأدنى لا تدخل الترتيب (متوسطات عدد قليل جدًا من الطلاب تظلم الحلقات الكبيرة)
@@ -3983,7 +3998,7 @@ async function loadSupCompare() {
 
   const totStudents = circleStats.reduce((s,x)=>s+x.count,0);
   const totVerses = circleStats.reduce((s,x)=>s+x.totalVerses,0);
-  const withAtt = circleStats.filter(x=>x.count>0);
+  const withAtt = circleStats.filter(x=>x.count>0 && x.attRate!=null);
   const avgAtt = withAtt.length ? Math.round(withAtt.reduce((s,x)=>s+x.attRate,0)/withAtt.length) : 0;
   const rkColor = i => i===0?'#C4964F':i===1?'#8a96a3':i===2?'#b0703a':'#1a5230';
 
@@ -4017,7 +4032,7 @@ async function loadSupCompare() {
         <div class="cp-teacher">${cs.circle.teacher_name?'الشيخ '+escapeHtml(cs.circle.teacher_name):''}</div>
         <div class="cp-bar"><i style="width:${Math.round(cs.total/15*100)}%;background:${rkColor(i)}"></i></div>
         <div class="cp-chips">
-          <span>📅 حضور ${cs.attRate}%</span>
+          <span>📅 حضور ${attPct(cs.attRate)}</span>
           <span>📖 حفظ ${cs.memoAvg.toFixed(1)}/5</span>
           <span>🌟 سلوك ${cs.behAvg.toFixed(1)}/5</span>
           <span>🎓 ${cs.count} طالب</span>
@@ -4035,7 +4050,7 @@ async function loadSupCompare() {
         <div class="cp-name">${escapeHtml(cs.circle.name)}</div>
         <div class="cp-teacher">${cs.circle.teacher_name?'الشيخ '+escapeHtml(cs.circle.teacher_name):''}</div>
         <div class="cp-chips">
-          <span>📅 حضور ${cs.attRate}%</span>
+          <span>📅 حضور ${attPct(cs.attRate)}</span>
           <span>📖 حفظ ${cs.memoAvg.toFixed(1)}/5</span>
           <span>🌟 سلوك ${cs.behAvg.toFixed(1)}/5</span>
           <span>🎓 ${cs.count} طالب</span>
@@ -4053,7 +4068,7 @@ function shareCompareWA() {
   if (!_cmpData || !_cmpData.stats.length) { alert('لا توجد بيانات للإرسال'); return; }
   const medals = ['🥇','🥈','🥉'];
   const lines = _cmpData.stats.map((cs,i) =>
-    `${medals[i] || (i+1)+'.'} *${cs.circle.name}*${cs.circle.teacher_name?' — الشيخ '+cs.circle.teacher_name:''}\n   المجموع: *${cs.total.toFixed(1)}/15* | حضور ${cs.attRate}% | حفظ ${cs.memoAvg.toFixed(1)} | سلوك ${cs.behAvg.toFixed(1)}`
+    `${medals[i] || (i+1)+'.'} *${cs.circle.name}*${cs.circle.teacher_name?' — الشيخ '+cs.circle.teacher_name:''}\n   المجموع: *${cs.total.toFixed(1)}/15* | حضور ${attPct(cs.attRate)} | حفظ ${cs.memoAvg.toFixed(1)} | سلوك ${cs.behAvg.toFixed(1)}`
   ).join('\n\n');
   const msg = `🏆 *لوحة المنافسة بين الحلقات*\nمركز التراث لتحفيظ القرآن الكريم — فرع الجهراء\n📅 الفترة: ${_cmpData.label}\n\n${lines}\n\n﴿ وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ ﴾\nبارك الله في جهودكم وجعلها في ميزان حسناتكم 🌟`;
   window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
@@ -4115,7 +4130,7 @@ tr.top td{background:#fff6e0!important;font-weight:800}
     <td><span class="rkb" style="background:${rkColor(i)}">${i+1}</span></td>
     <td class="l"><strong>${escapeHtml(cs.circle.name)}</strong></td>
     <td class="l">${escapeHtml(cs.circle.teacher_name||'—')}</td>
-    <td>${cs.count}</td><td>${cs.attRate}%</td><td>${cs.memoAvg.toFixed(1)}</td><td>${cs.behAvg.toFixed(1)}</td>
+    <td>${cs.count}</td><td>${attPct(cs.attRate)}</td><td>${cs.memoAvg.toFixed(1)}</td><td>${cs.behAvg.toFixed(1)}</td>
     <td>${cs.totalVerses.toLocaleString()}</td>
     <td><strong>${cs.total.toFixed(1)}</strong><div class="bar"><i style="width:${Math.round(cs.total/15*100)}%;background:${rkColor(i)}"></i></div></td>
   </tr>`).join('')}</tbody>
@@ -4259,7 +4274,7 @@ async function generateWeeklyReport() {
           <div class="stat-box"><div class="num">${att.filter(a=>a.status==='present').length}</div><div class="lbl">إجمالي الحضور</div></div>
           <div class="stat-box"><div class="num">${att.filter(a=>a.status==='absent').length}</div><div class="lbl">إجمالي الغياب</div></div>
           <div class="stat-box"><div class="num">${memo.length}</div><div class="lbl">جلسات الحفظ</div></div>
-          <div class="stat-box"><div class="num">${memo.reduce((s,m)=>s+(m.verses_count||0),0)}</div><div class="lbl">آيات محفوظة</div></div>
+          <div class="stat-box"><div class="num">${totalUniqueVerses(memo)}</div><div class="lbl">آيات محفوظة</div></div>
         </div>
       </div>
       <div class="report-section">
@@ -4290,9 +4305,9 @@ function markWeeklySent(studentId) {
 function sendWeeklyWA(phone, name, present, absent, excused, memoSessions, memoVerses, memoMastery, behAvg, startDate, endDate, circleId, studentId) {
   const fmtAr = d => new Date(d).toLocaleDateString('ar-KW', {day:'numeric',month:'long'});
   const mv = parseFloat(memoMastery); const masteryText = isNaN(mv) ? '—' : mv>=4.75?'ممتاز':mv>=4.25?'جيد جداً':mv>=3?'جيد':'ضعيف';
-  const attRate = present+absent>0 ? Math.round(present/(present+absent)*100) : 0;
+  const attRate = attPct(attRateOf(present, absent));
 
-  const msg = `السلام عليكم ورحمة الله 🌙\n\nولي أمر الطالب / ${name}\n\n📨 التقرير الأسبوعي\n(${fmtAr(startDate)} — ${fmtAr(endDate)})\n\n✅ الحضور: ${present} يوم\n❌ الغياب: ${absent} يوم${excused>0?'\n🟡 بعذر: '+excused+' يوم':''}\n📊 نسبة الحضور: ${attRate}%\n\n📖 الحفظ: ${memoSessions} جلسة (${memoVerses} آية)\n⭐ مستوى الإتقان: ${masteryText}\n🌟 السلوك: ${behAvg}/5\n\nبارك الله فيكم 🌿\nمركز التراث لتحفيظ القرآن الكريم${appInviteText()}`;
+  const msg = `السلام عليكم ورحمة الله 🌙\n\nولي أمر الطالب / ${name}\n\n📨 التقرير الأسبوعي\n(${fmtAr(startDate)} — ${fmtAr(endDate)})\n\n✅ الحضور: ${present} يوم\n❌ الغياب: ${absent} يوم${excused>0?'\n🟡 بعذر: '+excused+' يوم':''}\n📊 نسبة الحضور: ${attRate}\n\n📖 الحفظ: ${memoSessions} جلسة (${memoVerses} آية)\n⭐ مستوى الإتقان: ${masteryText}\n🌟 السلوك: ${behAvg}/5\n\nبارك الله فيكم 🌿\nمركز التراث لتحفيظ القرآن الكريم${appInviteText()}`;
 
   const cleanPhone = phone.replace(/\D/g, '');
   const waPhone = waNum(cleanPhone);
@@ -4452,9 +4467,9 @@ async function generateMonthlyReport() {
 
 function sendStudentWA(phone, name, present, absent, memoVerses, memoFrom, memoTo, reviewSessions, month, year) {
   const monthName = MONTHS_AR[parseInt(month)] || month;
-  const attRate = present + absent > 0 ? Math.round((present / (present + absent)) * 100) : 0;
+  const attRate = attPct(attRateOf(present, absent));
   const rangeText = (memoFrom && memoFrom !== '—') ? `من ${memoFrom} إلى ${memoTo}` : 'لا يوجد تسجيل حفظ هذا الشهر';
-  const msg = `السلام عليكم ورحمة الله 🌙\n\nولي أمر الطالب / ${name}\n\n📋 تقرير شهر ${monthName} ${year}:\n\n✅ الحضور: ${present} يوم\n❌ الغياب: ${absent} يوم\n📊 نسبة الحضور: ${attRate}%\n📖 مجموع الحفظ: ${memoVerses} آية (${rangeText})\n🔄 جلسات المراجعة: ${reviewSessions}\n\nبارك الله فيكم 🌿\nمركز التراث لتحفيظ القرآن الكريم`;
+  const msg = `السلام عليكم ورحمة الله 🌙\n\nولي أمر الطالب / ${name}\n\n📋 تقرير شهر ${monthName} ${year}:\n\n✅ الحضور: ${present} يوم\n❌ الغياب: ${absent} يوم\n📊 نسبة الحضور: ${attRate}\n📖 مجموع الحفظ: ${memoVerses} آية (${rangeText})\n🔄 جلسات المراجعة: ${reviewSessions}\n\nبارك الله فيكم 🌿\nمركز التراث لتحفيظ القرآن الكريم`;
 
   const cleanPhone = phone.replace(/\D/g, '');
   const waPhone = waNum(cleanPhone);
