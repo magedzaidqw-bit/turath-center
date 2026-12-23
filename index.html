@@ -2444,6 +2444,27 @@ async function sendAllTop3WA() {
 }
 
 // ===================== PARENT VIEW =====================
+// الثلاثة الأوائل في حلقة الابن: القاعدة ترتّب، ولا يصل لولي الأمر إلا أسماؤهم ونقاطهم.
+// عند أي خطأ يختفي القسم بدل عرض ترتيب غير صحيح
+async function loadCircleHeroes(studentId) {
+  const { data, error } = await sb.rpc('circle_heroes', { p_student: studentId });
+  if (error) { console.error('circle_heroes:', error); return []; }
+  return data || [];
+}
+function parentHeroesHtml(heroes, circleName) {
+  if (!heroes?.length) return '';
+  return `
+      <div style="background:white;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:var(--shadow-sm)">
+        <div style="font-size:13px;font-weight:700;color:var(--gd);margin-bottom:12px">🏆 فرسان الحلقة${circleName ? ' — ' + esc(circleName) : ''}</div>
+        ${heroes.map(h => `
+          <div style="display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;margin-bottom:6px;background:${h.is_mine?'#e8f5e9':'#fafafa'};border:1.5px solid ${h.is_mine?'#1d6b3a':'#f0f0f0'}">
+            <div>${svgMedal(h.place-1,30)}</div>
+            <div style="flex:1;font-size:14px;font-weight:700;color:${h.is_mine?'#1d6b3a':'var(--ink)'}">${esc(h.full_name)}${h.is_mine?' 👈':''}</div>
+            <div style="font-size:15px;font-weight:900;color:var(--gold)">⭐ ${h.points}</div>
+          </div>`).join('')}
+      </div>`;
+}
+
 async function loadParent() {
   const content = document.getElementById('parent-content');
   renderWeeklyStrip('wv-strip-parent');
@@ -2492,6 +2513,8 @@ async function loadParent() {
     // آخر سجل حفظ
     const lastMemo = lastMemoRes.data?.[0];
     const masteryAr = {excellent:'ممتاز ⭐',very_good:'جيد جداً 👍',good:'جيد ✓',needs_review:'يحتاج مراجعة 🔄',weak:'ضعيف ⚠️'};
+
+    const heroesHtml = parentHeroesHtml(await loadCircleHeroes(s.id), s.circles?.name);
 
     html += `
     <!-- بطاقة الطالب الرئيسية -->
@@ -2611,7 +2634,8 @@ async function loadParent() {
       📖 سجل الحفظ والمراجعة
     </button>
 
-    <!-- فرسان الحلقة -->`;
+    <!-- فرسان الحلقة -->
+    ${heroesHtml}`;
   }
 
   content.innerHTML = html;
