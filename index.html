@@ -2459,7 +2459,7 @@ function parentHeroesHtml(heroes, circleName) {
         ${heroes.map(h => `
           <div style="display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;margin-bottom:6px;background:${h.is_mine?'#e8f5e9':'#fafafa'};border:1.5px solid ${h.is_mine?'#1d6b3a':'#f0f0f0'}">
             <div>${svgMedal(h.place-1,30)}</div>
-            <div style="flex:1;font-size:14px;font-weight:700;color:${h.is_mine?'#1d6b3a':'var(--ink)'}">${esc(h.full_name)}${h.is_mine?' 👈':''}</div>
+            <div style="flex:1;font-size:14px;font-weight:700;color:${h.is_mine?'#1d6b3a':'var(--ink)'}"><div style="font-size:11px;color:var(--gold);font-weight:800;margin-bottom:2px">${['المركز الأول','المركز الثاني','المركز الثالث'][h.place-1] || ''}</div>${esc(h.full_name)}${h.is_mine?' 👈':''}</div>
             <div style="font-size:15px;font-weight:900;color:var(--gold)">⭐ ${h.points}</div>
           </div>`).join('')}
       </div>`;

@@ -11,8 +11,8 @@ as $function$
     where s.id = p_student and s.parent_id = auth.uid() and s.circle_id is not null
       and public.account_active()
   ), ranked as (
-    -- المتساوون في النقاط لهم المركز نفسه
-    select rank() over (order by s.total_points desc)::int as place, s.id, s.full_name, s.total_points::int as points
+    -- المتساوون في النقاط لهم المركز نفسه، ولا يُتخطى المركز الذي بعدهم (الأول، الثاني، الثالث دائماً)
+    select dense_rank() over (order by s.total_points desc)::int as place, s.id, s.full_name, s.total_points::int as points
     from public.students s join me on s.circle_id = me.circle_id
     where s.total_points > 0
   )
