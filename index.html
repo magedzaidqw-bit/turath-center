@@ -151,7 +151,7 @@ window.sentryOnLoad = function () {
 <script src="config.js?v=1"></script>
 
 <script src="core.js?v=3"></script>
-<script src="admin.js?v=1"></script>
+<script src="admin.js?v=2"></script>
 <script src="weekly-parents.js?v=1"></script>
 <script src="attendance-print.js?v=1"></script>
 <script>
@@ -283,9 +283,18 @@ function qkNext(surahName, ayahTo, dir) {
   const t = SURAHS.find(x => x.n === n);
   return t ? { surah: t.name, ayah: 1 } : { surah: s.name, ayah: s.v };
 }
+// بداية مقطع حفظ ضعيف: من دفعة التسجيل الأخيرة (قد تشمل أكثر من سورة) نأخذ أول بداية حسب اتجاه الحفظ
+function weakStart(rows, dir) {
+  const ok = (rows || []).filter(x => x && x.surah_from); if (!ok.length) return null;
+  const N = nm => (SURAHS.find(s => s.name === nm) || {}).n || 0, sg = dir === 'desc' ? -1 : 1;
+  ok.sort((a, b) => sg * (N(a.surah_from) - N(b.surah_from)) || (a.ayah_from || 1) - (b.ayah_from || 1));
+  return { surah: ok[0].surah_from, ayah: ok[0].ayah_from || 1 };
+}
 // نقطة البداية المقترحة: ما بعد آخر تسجيل، ومن لا حفظ له يبدأ من أول الاتجاه
+// الحفظ الضعيف لا يُبنى عليه: يُقترح إعادة المقطع نفسه
 function qkStart(kind, sid, dir) {
   const last = _qk.last[kind][sid];
+  if (last && kind === 'hifz' && last.mastery === 'weak' && last.weakRows) { const w = weakStart(last.weakRows, dir); if (w) return w; }
   if (last) return qkNext(last.surah_to, last.ayah_to, dir);
   return kind === 'hifz' ? { surah: dir === 'desc' ? 'الناس' : 'الفاتحة', ayah: 1 } : null;
 }
@@ -369,10 +378,11 @@ async function quickLoad() {
   _qk.att = {}; _qk.attDb = {}; _qk.leave = {}; _qk.back = new Set(); _qk.g = {}; _qk.skip = {};
   if (_qk.students.length) {
     const ids = _qk.students.map(s => s.id);
-    const get = (tbl) => fetchAllRows(() => sb.from(tbl).select('student_id,surah_to,ayah_to,date,created_at').in('student_id', ids).lte('date', today()).order('date',{ascending:false}).order('created_at',{ascending:false}));
+    const get = (tbl) => fetchAllRows(() => sb.from(tbl).select('student_id,surah_from,ayah_from,surah_to,ayah_to,mastery,date,created_at').in('student_id', ids).lte('date', today()).order('date',{ascending:false}).order('created_at',{ascending:false}));
     try {
       const [h, m] = await Promise.all([get('memorization_log'), get('review_log')]);
       h.forEach(r => { if (!_qk.last.hifz[r.student_id]) _qk.last.hifz[r.student_id] = r; });
+      Object.values(_qk.last.hifz).forEach(l => { if (l.mastery === 'weak') l.weakRows = (h.filter(x => x.student_id === l.student_id && x.date === l.date && x.created_at === l.created_at && x.mastery === 'weak')); });
       m.forEach(r => { if (!_qk.last.muraja[r.student_id]) _qk.last.muraja[r.student_id] = r; });
     } catch(e) { /* نعرض الشاشة حتى لو تعذّر جلب آخر نقطة */ }
   }
@@ -386,7 +396,7 @@ function quickRender() {
   const optsTo = '<option value="">↔ إن انتهى في سورة أخرى، اخترها هنا</option>' + SURAHS.map(s => `<option value="${s.name}">إلى سورة ${s.name}</option>`).join('');
   const block = (kind, sid, label, color) => {
     const last = _qk.last[kind][sid], nx = qkStart(kind, sid, dir);
-    const lastTxt = last ? `آخر نقطة: ${last.surah_to} ${last.ayah_to}` : 'لا يوجد تسجيل سابق';
+    const lastTxt = last ? `آخر نقطة: ${last.surah_to} ${last.ayah_to}` + (kind === 'hifz' && last.weakRows ? ' (ضعيف، يُعاد)' : '') : 'لا يوجد تسجيل سابق';
     return `<div class="qk-blk" style="border-color:${color}">
       <div class="qk-lbl" style="color:${color}">${label} <small id="qk-last-${kind}-${sid}">${esc(lastTxt)}</small>
         <select id="qk-${kind==='hifz'?'mh':'mm'}-${sid}" class="qk-mq" title="تقدير ${kind==='hifz'?'الحفظ':'المراجعة'}"><option value="excellent">⭐ ممتاز</option><option value="very_good">👍 جيد جداً</option><option value="good" selected>✅ جيد</option><option value="weak">⚠️ ضعيف</option></select></div>
@@ -616,9 +626,10 @@ async function quickSaveRun() {
     [['hifz', hifzAll], ['muraja', murAll]].forEach(([kind, rows]) => {
       const mine = rows.filter(r => r.student_id === sid); if (!mine.length) return;
       const lastRow = mine[mine.length - 1];
-      _qk.last[kind][sid] = { surah_to: lastRow.surah_to, ayah_to: lastRow.ayah_to, date };
-      const nx = qkNext(lastRow.surah_to, lastRow.ayah_to, dir);
-      const lbl = document.getElementById(`qk-last-${kind}-${sid}`); if (lbl) lbl.textContent = `آخر نقطة: ${lastRow.surah_to} ${lastRow.ayah_to}`;
+      const weak = kind === 'hifz' && lastRow.mastery === 'weak';
+      _qk.last[kind][sid] = { surah_to: lastRow.surah_to, ayah_to: lastRow.ayah_to, date, mastery: lastRow.mastery, weakRows: weak ? mine : null };
+      const nx = qkStart(kind, sid, dir);
+      const lbl = document.getElementById(`qk-last-${kind}-${sid}`); if (lbl) lbl.textContent = `آخر نقطة: ${lastRow.surah_to} ${lastRow.ayah_to}` + (weak ? ' (ضعيف، يُعاد)' : '');
       if (nx) { document.getElementById(`qk-${kind}-s-${sid}`).value = nx.surah; document.getElementById(`qk-${kind}-f-${sid}`).value = nx.ayah; }
       document.getElementById(`qk-${kind}-t-${sid}`).value = ''; document.getElementById(`qk-${kind}-ts-${sid}`).value = ''; quickCnt(kind, sid);
     });

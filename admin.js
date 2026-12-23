@@ -523,9 +523,12 @@ async function onMemoStudentChange() {
   if (!sid) return;
 
   const tbl = type === 'muraja' ? 'review_log' : 'memorization_log';
-  const { data } = await sb.from(tbl).select('surah_to,ayah_to,date')
-    .eq('student_id', sid).lte('date', today()).order('date', { ascending: false }).limit(1);
+  const { data } = await sb.from(tbl).select('surah_from,ayah_from,surah_to,ayah_to,date,mastery,created_at')
+    .eq('student_id', sid).lte('date', today()).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(20);
   const last = data && data[0];
+  // الحفظ الضعيف لا يُبنى عليه: نقترح إعادة المقطع نفسه
+  const weakFrom = (type !== 'muraja' && last && last.mastery === 'weak')
+    ? weakStart(data.filter(x => x.date === last.date && x.created_at === last.created_at && x.mastery === 'weak'), qkDir()) : null;
 
   if (!last) {
     infoBox.innerHTML = `<div style="background:#fdf1d9;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#7a4e07">
@@ -536,10 +539,10 @@ async function onMemoStudentChange() {
 
   infoBox.innerHTML = `<div style="background:#e3f3e8;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#1d6b3a">
     📌 آخر ${type==='muraja'?'مراجعة':'حفظ'} مسجّل لهذا الطالب: <strong>سورة ${esc(last.surah_to)} — آية ${last.ayah_to}</strong> بتاريخ ${last.date}.
-    تم تعبئة نقطة البداية تلقائياً ليكمل من حيث توقّف — يمكنك تعديلها إن لزم.
+    ${weakFrom ? `<br>⚠️ تقديره <strong>ضعيف</strong>، فعُبّئت نقطة البداية من أول المقطع نفسه ليُعاد — يمكنك تعديلها إن لزم.` : 'تم تعبئة نقطة البداية تلقائياً ليكمل من حيث توقّف — يمكنك تعديلها إن لزم.'}
   </div>`;
 
-  const next = nextVersePoint(last.surah_to, last.ayah_to);
+  const next = weakFrom || nextVersePoint(last.surah_to, last.ayah_to);
   if (next) {
     const sfSel = document.getElementById('memo-sf');
     if (sfSel) {
