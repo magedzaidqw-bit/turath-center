@@ -13,6 +13,8 @@ const RW_REASONS = [RW_UNCLEAR, 'الاسم لا يطابق الشهادة', 'ر
 const RW_BUCKET = 'iban-certs';
 let _rw = { round: null, students: [], filter: 'all', q: '', sel: null, wa: null, busy: false };
 let _rwKids = [], _rwForm = null;
+// التقديرات وحدودها الدنيا كما ذكرها ماجد، والمدير يعدّل الحد ويختار التقديرات المكافأة من الشاشة
+const RW_BANDS = [['ممتاز', 95], ['جيد جداً', 90], ['جيد', 85]];
 
 // ---------- الآيبان ----------
 function rwClean(s) {
@@ -275,10 +277,10 @@ function rwStart(btn) {
 }
 
 // ---------- اختيار المتفوقين ----------
-function rwPickOpen() { _rw.sel = new Set(rwWins().map(s => s.id)); rwPickRender(); window.scrollTo(0, 0); }
+function rwPickOpen() { _rw.sel = new Set(rwWins().map(s => s.id)); _rw.score = new Map(); _rw.bands = RW_BANDS.map(([name, min]) => ({ name, min, on: false })); rwPickRender(); rwExamLoad(); window.scrollTo(0, 0); }
 function rwPickRender() {
   const by = {}; _rw.students.forEach(s => (by[s.circle] = by[s.circle] || []).push(s));
-  document.getElementById('rw-admin').innerHTML = `<div class="rw-box"><h3>الأسرع: الصق قائمة الأسماء</h3><div class="hint">سطر لكل طالب، كما وصلتك من الإدارة.</div><textarea id="rw-names" rows="5" aria-label="أسماء المتفوقين" style="margin-top:8px"></textarea><button class="btn btn-o full" onclick="rwPaste()">تحديد هذه الأسماء</button><div id="rw-paste-msg" aria-live="polite"></div></div>
+  document.getElementById('rw-admin').innerHTML = `<div class="rw-box"><div id="rw-exam"></div><h3>الأسرع: الصق قائمة الأسماء</h3><div class="hint">سطر لكل طالب. إن كتبت الدرجة بعد الاسم اخترت المتفوقين بالتقدير، مثال: أنس سعد ناصر 97</div><textarea id="rw-names" rows="5" aria-label="أسماء المتفوقين" style="margin-top:8px"></textarea><button class="btn btn-o full" onclick="rwPaste()">تحديد هذه الأسماء</button><div id="rw-paste-msg" aria-live="polite"></div></div><div id="rw-bands"></div>
     <div class="rw-box"><h3>أو حدّد من الحلقات</h3>${Object.keys(by).map((c, i) => `<details><summary data-ci="${i}"></summary>${by[c].map(s => { const lock = s.win && s.status !== 'none'; return `<label class="pick"><input type="checkbox" data-sid="${s.id}" ${lock ? 'disabled' : ''} onchange="rwPickSet('${s.id}',this.checked)"><span>${esc(s.name)}</span>${lock ? '<span class="hint">أُرسلت بياناته</span>' : ''}</label>`; }).join('')}</details>`).join('')}</div>
     <div class="rw-save row"><button class="btn btn-g" id="rw-pick-save" onclick="rwPickSave(this)"></button><button class="btn btn-o" onclick="rwPickCancel()">رجوع دون حفظ</button></div>`;
   _rw.circles = Object.entries(by); rwPickSync();
@@ -289,24 +291,70 @@ function rwPickSync() {
   document.getElementById('rw-pick-save').textContent = `حفظ المتفوقين (${_rw.sel.size})`;
 }
 function rwPickSet(id, on) { _rw.sel[on ? 'add' : 'delete'](id); rwPickSync(); }
+// السطر: ترقيم اختياري، ثم الاسم، ثم الدرجة إن وُجدت (آخر رقم في السطر)
+function rwParseLine(raw) {
+  const t = raw.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/(\d)[٫,،](?=\d)/g, '$1.').replace(/\/\s*100\s*$/, '').replace(/^[\s\d.\-–)(ـ]+/, '').trim();
+  const nums = t.match(/\d+(\.\d+)?/g);
+  return { name: t.replace(/[\d.%:|\-–ـ/()]+/g, ' ').replace(/\s+/g, ' ').trim(), score: nums ? +nums[nums.length - 1] : null };
+}
 // المطابقة بالاسم الكامل فقط. القريب يُعرض ليختاره المدير، لأن الخطأ هنا يذهب بمكافأة إلى غير صاحبها
 function rwMatchNames(text, students) {
-  const hit = [], miss = [];
-  for (const raw of String(text || '').split('\n').map(x => x.replace(/^[\s\d٠-٩.\-–)(ـ]+/, '').trim()).filter(Boolean)) {
-    const n = rwNorm(raw), same = students.filter(s => rwNorm(s.name) === n);
-    if (same.length === 1) { hit.push(same[0].id); continue; }
+  const hit = [], miss = [], score = new Map(), L = String(text || '').split('\n').map(rwParseLine).filter(x => x.name), graded = L.some(x => x.score !== null);
+  for (const { name, score: g } of L) {
+    const n = rwNorm(name), same = students.filter(s => rwNorm(s.name) === n);
+    if (graded && (g === null || g > 100)) { miss.push({ raw: name, near: [], why: g === null ? 'بلا درجة' : 'الدرجة أكبر من 100' }); continue; }
+    if (same.length === 1) {
+      const id = same[0].id;
+      if (graded && score.has(id) && score.get(id) !== g) { miss.push({ raw: name, near: [], why: `مكرر بدرجتين: ${score.get(id)} و${g}. حُسبت الأولى` }); continue; }
+      hit.push(id); if (graded) score.set(id, g); continue;
+    }
     const t = n.split(' '), near = same.length ? same : students.map(s => { const w = rwNorm(s.name).split(' '); return { s, k: w[0] === t[0] ? t.filter(x => w.includes(x)).length : 0 }; }).filter(x => x.k >= 2).sort((a, b) => b.k - a.k).slice(0, 4).map(x => x.s);
-    miss.push({ raw, near });
+    miss.push({ raw: name, near, score: g });
   }
-  return { hit, miss };
+  return { hit, miss, graded, score };
 }
 function rwPaste() {
-  const { hit, miss } = rwMatchNames(v('rw-names'), _rw.students), box = document.getElementById('rw-paste-msg');
-  hit.forEach(id => _rw.sel.add(id)); rwPickSync();
+  const { hit, miss, graded, score } = rwMatchNames(v('rw-names'), _rw.students), box = document.getElementById('rw-paste-msg');
+  if (graded) { score.forEach((g, id) => _rw.score.set(id, g)); rwBandApply(); rwBandRender(); } else { hit.forEach(id => _rw.sel.add(id)); rwPickSync(); }
   if (!hit.length && !miss.length) { box.innerHTML = '<div class="msg wait">الصق الأسماء أولاً</div>'; return; }
-  box.innerHTML = `<div class="msg ok">تم تحديد ${new Set(hit).size}</div>` + (miss.length ? `<div class="msg bad">${miss.length} لم يطابق اسماً واحداً في البرنامج. اضغط الاسم الصحيح:</div>` + miss.map(m => `<div style="padding:8px 0;border-bottom:1px solid var(--gray)"><b>${esc(m.raw)}</b>${m.near.length ? `<div class="row" style="margin-top:4px">${m.near.map(s => `<button class="btn btn-o" onclick="rwPickNear(this,'${s.id}')">${esc(s.name)} · ${esc(s.circle)}</button>`).join('')}</div>` : '<div class="hint">لا يوجد اسم قريب. ابحث عنه في الحلقات بالأسفل.</div>'}</div>`).join('') : '');
+  box.innerHTML = `<div class="msg ok">${graded ? 'قُرئت درجات' : 'تم تحديد'} ${new Set(hit).size}${graded ? '. اختر التقديرات بالأسفل' : ''}</div>` + (miss.length ? `<div class="msg bad">${miss.length} لم يُقرأ. راجعه:</div>` + miss.map(m => `<div style="padding:8px 0;border-bottom:1px solid var(--gray)"><b>${esc(m.raw)}</b>${m.near.length ? `<div class="hint">اضغط الاسم الصحيح:</div><div class="row" style="margin-top:4px">${m.near.map(s => `<button class="btn btn-o" onclick="rwPickNear(this,'${s.id}',${m.score})">${esc(s.name)} · ${esc(s.circle)}</button>`).join('')}</div>` : `<div class="hint">${m.why || 'لا يوجد اسم قريب. ابحث عنه في الحلقات بالأسفل.'}</div>`}</div>`).join('') : '');
 }
-function rwPickNear(btn, id) { _rw.sel.add(id); rwPickSync(); btn.parentElement.innerHTML = `<div class="msg ok">✓ ${esc(_rw.students.find(s => s.id === id).name)}</div>`; }
+function rwPickNear(btn, id, g) {
+  if (g === null) { _rw.sel.add(id); rwPickSync(); } else { _rw.score.set(id, g); rwBandApply(); rwBandRender(); }
+  btn.parentElement.innerHTML = `<div class="msg ok">✓ ${esc(_rw.students.find(s => s.id === id).name)}</div>`;
+}
+// نتائج اختبارات تراث المعتمدة، إن وُجدت (آخر فصل). الراسب لا يدخل ولو علا مجموعه
+async function rwExamLoad() {
+  try {
+    const all = (await fetchAllRows(() => sb.from('exam_results').select('id,term_id,student_id,total,passed,approved_at'))).filter(r => r.approved_at && r.passed);
+    if (!all.length || !_rw.sel) return;
+    const term = all.reduce((a, b) => a.approved_at > b.approved_at ? a : b).term_id;
+    _rw.exam = all.filter(r => r.term_id === term);
+    const box = document.getElementById('rw-exam'); if (box) box.innerHTML = `<button class="btn btn-gold full" style="margin:0 0 16px" onclick="rwExamUse(this)">استعمال نتائج الاختبارات المعتمدة في تراث (${_rw.exam.length})</button>`;
+  } catch (e) { console.error(e && e.code); } // يبقى اللصق متاحاً
+}
+function rwExamUse(btn) { _rw.exam.forEach(r => _rw.score.set(r.student_id, +r.total)); rwBandApply(); rwBandRender(); btn.textContent = '✓ قُرئت النتائج. اختر التقديرات بالأسفل'; btn.disabled = true; }
+// ---------- التقديرات ----------
+function rwBandOf(g, bands) { return bands.find(b => g >= b.min) || null; } // من الأعلى إلى الأدنى، فأول تقدير بلغته الدرجة هو تقديرها
+function rwBandApply() { // من له درجة يتبع تقديره، ومن لا درجة له أو أُرسلت بياناته لا يُمس
+  _rw.score.forEach((g, id) => {
+    const s = _rw.students.find(x => x.id === id); if (!s || (s.win && s.status !== 'none')) return;
+    const b = rwBandOf(g, _rw.bands); _rw.sel[b && b.on ? 'add' : 'delete'](id);
+  });
+  rwPickSync();
+}
+function rwBandCounts() {
+  const n = _rw.bands.map(() => 0); let low = 0;
+  _rw.score.forEach(g => { const b = rwBandOf(g, _rw.bands); if (b) n[_rw.bands.indexOf(b)]++; else low++; });
+  _rw.bands.forEach((b, i) => { document.getElementById('rw-bn-' + i).textContent = `العدد ${n[i]}`; });
+  document.getElementById('rw-blow').textContent = `أقل من ذلك: ${low}. لا يظهر لهم شيء.`;
+}
+function rwBandRender() {
+  const box = document.getElementById('rw-bands'); if (!_rw.score.size) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="rw-box"><h3>من المتفوقون؟ اختر التقديرات</h3><div class="hint">زر الآيبان يظهر لأولياء أمور من تختارهم فقط.</div>${_rw.bands.map((b, i) => `<div class="pick" style="cursor:default"><label style="display:flex;gap:12px;align-items:center;flex:1;min-height:46px;cursor:pointer"><input type="checkbox" id="rw-b-${i}" ${b.on ? 'checked' : ''} onchange="rwBandSet(${i},'on',this.checked)"><b>${b.name}</b></label><span class="hint" id="rw-bn-${i}"></span><label class="hint">من <input type="number" inputmode="decimal" min="0" max="100" step="0.5" value="${b.min}" aria-label="أقل درجة لتقدير ${b.name}" oninput="rwBandSet(${i},'min',this.value)" style="width:64px;height:40px;text-align:center;border:1.5px solid var(--gray2);border-radius:10px;font:16px Cairo,sans-serif"></label></div>`).join('')}<div class="hint" id="rw-blow" style="margin-top:8px"></div></div>`;
+  rwBandCounts();
+}
+function rwBandSet(i, k, x) { if (k === 'min' && (x === '' || !(+x >= 0 && +x <= 100))) return; _rw.bands[i][k] = k === 'min' ? +x : x; rwBandApply(); rwBandCounts(); }
 function rwPickSave(btn) {
   const had = new Set(rwWins().map(s => s.id)), add = [..._rw.sel].filter(x => !had.has(x)), rem = [...had].filter(x => !_rw.sel.has(x));
   return rwBusy(btn, '⏳ جارٍ الحفظ...', async () => { if (add.length || rem.length) await rwRpc('reward_set_winners', { p_add: add, p_remove: rem }); _rw.sel = null; _rw.filter = 'all'; await loadRewards(); window.scrollTo(0, 0); });
