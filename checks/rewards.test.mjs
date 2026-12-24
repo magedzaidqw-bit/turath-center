@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 const src = readFileSync(fileURLToPath(new URL('../rewards.js', import.meta.url)), 'utf8');
-const R = new Function('window', src + '; return { rwCheck, rwFmt, rwClean, rwBank, rwMatchNames, rwXlsx, rwZip };')({});
+const R = new Function('window', src + '; return { rwCivil, RW_HEAD, rwCheck, rwFmt, rwClean, rwBank, rwMatchNames, rwXlsx, rwZip };')({});
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log('✓ ' + name); };
 const good = 'KW81CBKU0000000000001234560101'; // مثال منشور لصيغة آيبان الكويت، ليس حساباً حقيقياً
 
@@ -18,6 +18,16 @@ ok('الناقص والزائد وغير الكويتي برسالة واضحة'
   assert.match(R.rwCheck(good.slice(0, 29)).wait, /باقي 1/); assert.match(R.rwCheck(good + '1').bad, /أطول/);
   assert.match(R.rwCheck('SA0380000000608010167519').bad, /ليس آيبان كويتياً/); assert.match(R.rwCheck('8100').bad, /KW/); assert.deepEqual(R.rwCheck(''), {});
 });
+ok('الرقم المدني: العمر بالسنوات الكاملة، والخطأ يُرفض أو يُنبَّه عليه', () => {
+  const at = (y, m, d) => new Date(y, m - 1, d), age = (c, now) => R.rwCivil(c, now).age;
+  assert.equal(age('315061500009', at(2027, 6, 14)), 11); assert.equal(age('315061500009', at(2027, 6, 15)), 12); assert.equal(age('٣١٥٠٦١٥٠٠٠٠٩', at(2027, 6, 16)), 12);
+  assert.equal(age('290010100000', at(2027, 1, 1)), 37);
+  const now = at(2027, 1, 20), good = Array.from({ length: 10 }, (_, i) => '31501010002' + i).filter(c => !R.rwCivil(c, now).warn);
+  assert.equal(good.length, 1); // خانة تحقق واحدة صحيحة
+  assert.match(R.rwCivil('315023100009', now).bad, /خطأ/); assert.match(R.rwCivil('399010100009', now).bad, /خطأ/); assert.match(R.rwCivil('123', now).bad, /يبدأ/);
+  assert.match(R.rwCivil('3150101', now).wait, /باقي 5/); assert.match(R.rwCivil(good[0] + '1', now).bad, /12/); assert.deepEqual(R.rwCivil('', now), {});
+});
+ok('أعمدة الكشف كما طلبتها الإدارة الرئيسية', () => assert.deepEqual(R.RW_HEAD, ['م', 'الاسم', 'العمر', 'الجنسية', 'الرقم المدني', 'رقم الآيبان', 'الحساب باسم']));
 ok('الأسماء: لا تحديد إلا عند تطابق كامل لاسم واحد', () => {
   const S = ['أنس سعد ناصر', 'أنس سعد خالد', 'عبد الله فهد سالم', 'بلال علي', 'بلال علي'].map((name, id) => ({ id, name }));
   const r = R.rwMatchNames('1- انس سعد ناصر\n٢) عبدالله فهد سالم\nأنس سعد\nبلال علي\n\nغريب', S);

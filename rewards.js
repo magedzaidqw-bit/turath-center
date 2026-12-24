@@ -1,14 +1,15 @@
 // ===================== مكافآت المتفوقين: الآيبان وشهادته =====================
-// ولي الأمر يُدخل رقم الآيبان ويرفع الشهادة، والمدير يراجع ويُخرج الكشف ثم يحذف البيانات بعد الصرف.
+// ولي الأمر يُدخل رقم الآيبان ويرفع الشهادة، والمدير يراجع ويُخرج الكشف. البيانات تبقى محفوظة للمكافأة القادمة، وحذفها اختياري.
 // كل قراءة وكتابة عبر دوال reward_* في القاعدة (db/2026-12-24-rewards-iban.sql)، والصلاحيات هناك لا هنا.
 // لإخفاء الميزة عن الجميع: اجعل RW_ON = false.
 const RW_ON = true;
 window.RW_READY = RW_ON; // يُظهر تبويب المدير
 const RW_BANKS = { NBOK: 'بنك الكويت الوطني', KFHO: 'بيت التمويل الكويتي', BBYN: 'بنك بوبيان', GULB: 'بنك الخليج', CBKU: 'البنك التجاري الكويتي', ABKK: 'البنك الأهلي الكويتي', BRGN: 'بنك برقان', KWIB: 'بنك الكويت الدولي', WRBA: 'بنك وربة' };
-const RW_REL = { father: 'ولي الأمر', student: 'الطالب نفسه', other: 'غير ذلك' };
+const RW_REL = { parent: 'ولي الأمر', student: 'الطالب نفسه' };
+const RW_NATS = 'كويتي،سعودي،يمني،مصري،سوري،أردني،فلسطيني،عراقي،لبناني،بحريني،قطري،إماراتي،عماني،سوداني،مغربي،تونسي،جزائري،ليبي،صومالي،إريتري،إيراني،أفغاني،باكستاني،هندي،بنغلاديشي،إندونيسي،فلبيني،تركي،بدون'.split('،');
 const RW_ST = { none: ['bex', 'لم يرسل'], sent: ['bg', 'للمراجعة'], fix: ['ba', 'يحتاج تصحيحاً'], ok: ['bp', 'معتمد'] };
 const RW_UNCLEAR = 'صورة الشهادة غير واضحة';
-const RW_REASONS = [RW_UNCLEAR, 'الاسم لا يطابق الشهادة', 'الرقم لا يطابق الشهادة'];
+const RW_REASONS = [RW_UNCLEAR, 'الاسم لا يطابق الشهادة', 'رقم الآيبان لا يطابق الشهادة', 'الرقم المدني للطالب غير صحيح'];
 const RW_BUCKET = 'iban-certs';
 let _rw = { round: null, students: [], filter: 'all', q: '', sel: null, wa: null, busy: false };
 let _rwKids = [], _rwForm = null;
@@ -32,6 +33,19 @@ function rwCheck(raw) {
   if (!/^KW\d\d[A-Z]{4}[A-Z0-9]{22}$/.test(s) || r !== 1) return { bad: 'في الرقم خطأ كتابي. راجعه مع الشهادة خانة خانة' };
   return { ok: true, iban: s };
 }
+// الرقم المدني فيه تاريخ الميلاد، فمنه يُحسب العمر. خانة التحقق تنبيه لا منع
+function rwCivil(raw, now = new Date()) {
+  const s = String(raw || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '');
+  if (!s) return {};
+  if (!/^[23]/.test(s)) return { bad: 'الرقم المدني يبدأ بـ 2 أو 3' };
+  if (s.length < 12) return { wait: `كتبت ${s.length} من 12، باقي ${12 - s.length}` };
+  if (s.length > 12) return { bad: 'الرقم المدني 12 رقماً فقط' };
+  const y = 1700 + s[0] * 100 + +s.slice(1, 3), m = +s.slice(3, 5), d = +s.slice(5, 7), b = new Date(y, m - 1, d);
+  if (b.getMonth() !== m - 1 || b.getDate() !== d || b >= now) return { bad: 'في الرقم المدني خطأ كتابي. راجعه مع البطاقة' };
+  const age = now.getFullYear() - y - (now.getMonth() < m - 1 || (now.getMonth() === m - 1 && now.getDate() < d) ? 1 : 0);
+  const chk = 11 - [2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2].reduce((n, w, i) => n + w * s[i], 0) % 11;
+  return { ok: true, civil: s, age, warn: chk !== +s[11] ? 'قد يكون في الرقم خطأ. راجعه مع البطاقة' : age >= 18 || age < 4 ? 'تأكد أنه رقم الطالب نفسه' : '' };
+}
 function rwNorm(s) { return String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/عبد\s+ال/g, 'عبدال').replace(/\s+/g, ' ').trim(); }
 
 // ---------- أدوات مشتركة ----------
@@ -43,9 +57,9 @@ function rwCss() {
 .rw .msg{border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;margin-top:8px}.rw .ok{background:#e3f3e8;color:#1d6b3a}.rw .bad{background:#fbe4e4;color:#a3262b}.rw .wait{background:#fdf1d9;color:#8a5508}.rw .info{background:#e0eefb;color:#14568f}
 .rw-win{background:linear-gradient(135deg,#0a1e12,#1a5230);color:#fff;border:1.5px solid var(--gold);border-radius:18px;padding:18px;margin-bottom:14px}.rw-win h3{font-family:Amiri,serif;font-size:22px;color:var(--gold3)}
 .rw-box{background:#fff;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:var(--shadow-sm)}.rw h3{color:var(--gd);font-size:16px}.rw .rw-win h3{color:var(--gold3);font-size:22px}
-.rw .lab{display:block;font-weight:700;color:var(--gd);margin:18px 0 6px}.rw input[type=text],.rw input[type=search],.rw textarea{width:100%;min-height:48px;padding:10px 14px;border:1.5px solid var(--gray2);border-radius:12px;background:#fdfbf5;font:16px Cairo,sans-serif}
-.rw input.iban{direction:ltr;text-align:left;font-weight:700;font-size:clamp(12.5px,3.7vw,16px);padding:10px}.rw input.good{border-color:#1d6b3a}.rw input.err{border-color:#a3262b}
-.rw .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.rw .opts button{border:1.5px solid var(--gray2);background:#fff;border-radius:12px;min-height:48px;font:700 14px Cairo,sans-serif;color:var(--ink);cursor:pointer}.rw .opts button[aria-pressed=true]{background:#e3f3e8;border-color:#1d6b3a;color:#1d6b3a}
+.rw .lab{display:block;font-weight:700;color:var(--gd);margin:18px 0 6px}.rw input[type=text],.rw input[type=search],.rw select,.rw textarea{width:100%;min-height:48px;padding:10px 14px;border:1.5px solid var(--gray2);border-radius:12px;background:#fdfbf5;font:16px Cairo,sans-serif}
+.rw input.iban{direction:ltr;text-align:left;font-weight:700;font-size:clamp(12.5px,3.7vw,16px);padding:10px}.rw input.civil{direction:ltr;text-align:left;font-weight:700;letter-spacing:1px}.rw input.good{border-color:#1d6b3a}.rw input.err{border-color:#a3262b}
+.rw .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rw .opts button{border:1.5px solid var(--gray2);background:#fff;border-radius:12px;min-height:48px;font:700 14px Cairo,sans-serif;color:var(--ink);cursor:pointer}.rw .opts button[aria-pressed=true]{background:#e3f3e8;border-color:#1d6b3a;color:#1d6b3a}
 .rw .up{display:block;border:2px dashed var(--gold);border-radius:14px;background:#fffaf0;padding:16px;text-align:center;font-weight:700;cursor:pointer;position:relative}.rw .up input{position:absolute;opacity:0;width:1px;height:1px}.rw .up:focus-within{outline:3px solid var(--gold)}
 .rw img.cert{width:100%;max-height:380px;object-fit:contain;border:1px solid var(--gray2);border-radius:12px;display:block;background:#fff}
 .rw dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0 0}.rw dt{color:#6b6452}.rw dd{margin:0;font-weight:700;overflow-wrap:anywhere}.rw .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
@@ -81,54 +95,69 @@ function rwDownload(blob, name) {
 // ===================== ولي الأمر =====================
 async function loadMyRewards() {
   const box = document.getElementById('rw-parent'); if (!box || !RW_ON) return;
-  if (_rwForm && !_rwForm.proxy && box.querySelector('#rw-iban')) return; // لا يُمسح ما يكتبه
+  if (_rwForm && !_rwForm.proxy && box.querySelector('#rw-need')) return; // لا يُمسح ما يكتبه
   try { _rwKids = await rwRpc('reward_my') || []; } catch (e) { box.innerHTML = ''; return; } // لا تتعطل صفحة المتابعة
   rwCss(); box.className = 'rw'; box.innerHTML = _rwKids.map(rwKidCard).join('');
 }
 function rwKidCard(k) {
   const first = esc(k.name.split(' ')[0]);
   if (k.status === 'none') {
+    if (k.prev) return `<div class="rw-win"><h3>🏆 مبروك! ${first} من المتفوقين</h3><div>هل نصرف المكافأة على الحساب السابق نفسه؟<br><b>${esc(k.prev.holder)} <span class="ltr">•••• ${esc(k.prev.last4)}</span></b></div>
+      <button class="btn btn-gold full" onclick="rwAgain(this,'${k.id}')">نعم، الحساب نفسه</button><button class="btn btn-o full" onclick="rwOpenForm('${k.id}')">لا، حساب آخر</button></div>`;
     const b = _rwKids.find(x => x.id !== k.id && x.iban && x.relation !== 'student' && x.status === 'sent');
     return `<div class="rw-win"><h3>🏆 مبروك! ${first} من المتفوقين</h3><div>لصرف مكافأته نحتاج رقم الآيبان وصورة الشهادة.</div>
-      ${b ? `<button class="btn btn-gold full" onclick="rwSame(this,'${k.id}','${b.id}')">الحساب نفسه المرسل لأخيه ${esc(b.name.split(' ')[0])}</button><button class="btn btn-o full" onclick="rwOpenForm('${k.id}')">حساب آخر</button>`
+      ${b ? `<button class="btn btn-gold full" onclick="rwOpenForm('${k.id}','${b.id}')">الحساب نفسه المرسل لأخيه ${esc(b.name.split(' ')[0])}</button><button class="btn btn-o full" onclick="rwOpenForm('${k.id}')">حساب آخر</button>`
         : `<button class="btn btn-gold full" onclick="rwOpenForm('${k.id}')">إدخال رقم الآيبان</button>`}</div>`;
   }
   const m = { sent: ['info', 'وصلت البيانات إلى المركز، وستُراجع قريباً. لا يلزمك شيء الآن.'], ok: ['ok', 'تمت المراجعة والاعتماد. لا يلزمك شيء.'], fix: ['bad', 'نحتاج تصحيحاً: ' + esc(k.reason)] }[k.status];
   return `<div class="rw-box"><h3>🏆 مكافأة ${esc(k.name)}</h3><div class="msg ${m[0]}">${m[1]}</div>
-    <dl><dt>صاحب الحساب</dt><dd>${esc(k.holder)}</dd>${RW_BANKS[k.bank] ? `<dt>البنك</dt><dd>${RW_BANKS[k.bank]}</dd>` : ''}<dt>الآيبان</dt><dd><span class="ltr">•••• ${esc(k.last4)}</span></dd></dl>
+    <dl><dt>الرقم المدني</dt><dd>${esc(k.civil)}</dd><dt>الجنسية</dt><dd>${esc(k.nat)}</dd><dt>صاحب الحساب</dt><dd>${esc(k.holder)}</dd>${RW_BANKS[k.bank] ? `<dt>البنك</dt><dd>${RW_BANKS[k.bank]}</dd>` : ''}<dt>الآيبان</dt><dd><span class="ltr">•••• ${esc(k.last4)}</span></dd></dl>
     ${k.status === 'ok' ? '' : `<button class="btn ${k.status === 'fix' ? 'btn-g' : 'btn-o'} full" onclick="rwOpenForm('${k.id}')">${k.status === 'fix' ? 'تصحيح البيانات' : 'تعديل'}</button>`}</div>`;
 }
-function rwSame(btn, sid, from) {
-  return rwBusy(btn, '⏳ جارٍ الإرسال...', async () => { await rwRpc('reward_same', { p_student: sid, p_from: from }); await loadMyRewards(); });
+function rwAgain(btn, sid, admin) {
+  return rwBusy(btn, '⏳ لحظة...', async () => { await rwRpc('reward_again', { p_student: sid }); if (admin) { rwCloseModal(); await loadRewards(); } else await loadMyRewards(); });
 }
-function rwOpenForm(sid) {
+// from: أخ أُرسل حسابه، فلا يُطلب هنا إلا الرقم المدني والجنسية
+function rwOpenForm(sid, from) {
   const k = _rwKids.find(x => x.id === sid); if (!k) return;
-  _rwForm = { id: sid, name: k.name, rel: k.relation || '', relx: k.relation_other || '', holder: k.holder || '', iban: rwFmt(k.iban || ''), fix: k.status === 'fix' ? k.reason : '', path: k.reason === RW_UNCLEAR ? null : k.cert || null, file: null };
-  const box = document.getElementById('rw-parent'); box.innerHTML = `<div class="rw-box">${rwFormHtml()}</div>`; rwIbanMsg(); rwFileBox(); box.scrollIntoView({ block: 'start' });
+  const bro = _rwKids.find(x => x.id === from);
+  _rwForm = { id: sid, name: k.name, bro, civil: k.civil || '', nat: k.nat || bro?.nat || '', rel: k.relation || '', holder: k.holder || '', iban: rwFmt(k.iban || ''), fix: k.status === 'fix' ? k.reason : '', path: k.reason === RW_UNCLEAR ? null : k.cert || null, file: null };
+  const box = document.getElementById('rw-parent'); box.innerHTML = `<div class="rw-box">${rwFormHtml()}</div>`; rwFormReady(); box.scrollIntoView({ block: 'start' });
 }
 function rwOpenProxy(sid) {
   const s = _rw.students.find(x => x.id === sid); if (!s) return;
-  const f = { id: sid, name: s.name, proxy: true, rel: s.relation || '', relx: s.relation_other || '', holder: s.holder || '', iban: rwFmt(s.iban || ''), fix: s.reason || '', path: null, file: null };
-  rwModal('مكافأة ' + s.name, ''); _rwForm = f; document.getElementById('rw-mb').innerHTML = rwFormHtml(); rwIbanMsg(); rwFileBox();
+  const f = { id: sid, name: s.name, proxy: true, civil: s.civil || s.civil_db || '', nat: s.nat || '', rel: s.relation || '', holder: s.holder || '', iban: rwFmt(s.iban || ''), fix: s.reason || '', path: null, file: null };
+  rwModal('مكافأة ' + s.name, ''); _rwForm = f; document.getElementById('rw-mb').innerHTML = (s.prev ? `<div class="msg info">الحساب السابق المعتمد: ${esc(s.prev.holder)} <span class="ltr">•••• ${esc(s.prev.last4)}</span></div><button class="btn btn-g full" onclick="rwAgain(this,'${s.id}',true)">الحساب السابق نفسه</button><div class="hint" style="margin-top:14px">أو أدخل حساباً آخر:</div>` : '') + rwFormHtml(); rwFormReady();
 }
 function rwFormHtml() {
   const f = _rwForm;
-  return `${f.proxy ? '<div class="hint">إدخال من الإدارة نيابة عن ولي الأمر</div>' : `<h3>مكافأة ${esc(f.name)}</h3><div class="hint">اجعل شهادة الآيبان أمامك. تجدها في تطبيق البنك.</div>`}
+  return `${f.proxy ? '<div class="hint">إدخال من الإدارة نيابة عن ولي الأمر</div>' : `<h3>مكافأة ${esc(f.name)}</h3>${f.bro ? '' : '<div class="hint">اجعل شهادة الآيبان أمامك. تجدها في تطبيق البنك.</div>'}`}
     ${f.fix ? `<div class="msg bad">المطلوب تصحيحه: ${esc(f.fix)}</div>` : ''}
-    <span class="lab">1. الحساب باسم من؟</span><div class="opts">${Object.entries(RW_REL).map(([k, t]) => `<button type="button" data-rel="${k}" aria-pressed="${f.rel === k}" onclick="rwRel('${k}')">${t}</button>`).join('')}</div>
-    <div id="rw-relx-box" style="display:${f.rel === 'other' ? 'block' : 'none'}"><label class="lab" for="rw-relx">صلته بالطالب</label><input type="text" id="rw-relx" maxlength="40" value="${esc(f.relx)}" placeholder="مثال: الأم، الجد" oninput="rwNeed('')"></div>
-    <label class="lab" for="rw-holder">2. اسم صاحب الحساب كما في الشهادة</label><input type="text" id="rw-holder" maxlength="120" autocomplete="off" value="${esc(f.holder)}" oninput="rwNeed('')">
-    <label class="lab" for="rw-iban">3. رقم الآيبان</label><input type="text" class="iban" id="rw-iban" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KW00 XXXX 0000 0000 0000 0000 0000 00" value="${esc(f.iban)}" oninput="rwIbanInput(this)"><div id="rw-iban-msg" aria-live="polite"></div>
-    <span class="lab">4. شهادة الآيبان</span><div id="rw-file-box"></div>
-    <div class="hint" style="margin-top:14px">🔒 تراها إدارة المركز، وتُرسل إلى الإدارة الرئيسية لصرف المكافأة، ثم تُحذف من البرنامج.</div>
+    <label class="lab" for="rw-civil">1. الرقم المدني للطالب</label><input type="text" class="civil" id="rw-civil" inputmode="numeric" autocomplete="off" value="${esc(f.civil)}" oninput="rwNeed('');rwCivilMsg()"><div id="rw-civil-msg" aria-live="polite"></div>
+    <label class="lab" for="rw-nat">2. جنسية الطالب</label><select id="rw-nat" onchange="rwNatPick()"><option value="">اختر الجنسية</option>${RW_NATS.map(n => `<option ${n === f.nat ? 'selected' : ''}>${n}</option>`).join('')}<option value="+" ${f.nat && !RW_NATS.includes(f.nat) ? 'selected' : ''}>أخرى</option></select>
+    <input type="text" id="rw-natx" maxlength="40" aria-label="اكتب الجنسية" placeholder="اكتب الجنسية" style="margin-top:8px" value="${esc(RW_NATS.includes(f.nat) ? '' : f.nat)}" oninput="rwNeed('')">
+    ${f.bro ? `<div class="msg info" style="margin-top:18px">الحساب نفسه المرسل لأخيه ${esc(f.bro.name.split(' ')[0])}: ${esc(f.bro.holder)} <span class="ltr">•••• ${esc(f.bro.last4)}</span></div>` : rwAccountHtml(f)}
+    <div class="hint" style="margin-top:14px">🔒 لا يراها إلا إدارة المركز، وتُرسل إلى الإدارة الرئيسية لصرف المكافأة، وتبقى محفوظة للمكافآت القادمة.</div>
     <div id="rw-need" aria-live="polite"></div>
     <button class="btn btn-g full" onclick="rwSubmit(this)">إرسال</button><button class="btn btn-o full" onclick="rwCancelForm()">رجوع</button>`;
 }
+function rwAccountHtml(f) {
+  return `<span class="lab">3. الحساب باسم من؟</span><div class="opts">${Object.entries(RW_REL).map(([k, t]) => `<button type="button" data-rel="${k}" aria-pressed="${f.rel === k}" onclick="rwRel('${k}')">${t}</button>`).join('')}</div>
+    <label class="lab" for="rw-holder">4. اسم صاحب الحساب كما في الشهادة</label><input type="text" id="rw-holder" maxlength="120" autocomplete="off" value="${esc(f.holder)}" oninput="rwNeed('')">
+    <label class="lab" for="rw-iban">5. رقم الآيبان</label><input type="text" class="iban" id="rw-iban" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KW00 XXXX 0000 0000 0000 0000 0000 00" value="${esc(f.iban)}" oninput="rwIbanInput(this)"><div id="rw-iban-msg" aria-live="polite"></div>
+    <span class="lab">6. شهادة الآيبان</span><div id="rw-file-box"></div>`;
+}
+function rwFormReady() { rwCivilMsg(); rwNatPick(); if (!_rwForm.bro) { rwIbanMsg(); rwFileBox(); } }
+function rwCivilMsg() {
+  const el = document.getElementById('rw-civil'), r = rwCivil(el.value);
+  el.className = 'civil ' + (r.ok ? 'good' : r.bad ? 'err' : '');
+  document.getElementById('rw-civil-msg').innerHTML = r.ok ? `<div class="msg ${r.warn ? 'wait' : 'ok'}">${r.warn ? '' : '✓ '}العمر ${r.age} سنة${r.warn ? '. ' + r.warn : ''}</div>` : r.bad ? `<div class="msg bad">${r.bad}</div>` : r.wait ? `<div class="msg wait">${r.wait}</div>` : '';
+}
+function rwNatPick() { rwNeed(''); document.getElementById('rw-natx').style.display = v('rw-nat') === '+' ? 'block' : 'none'; }
 function rwNeed(t) { const n = document.getElementById('rw-need'); if (n) n.innerHTML = t ? `<div class="msg bad">${esc(t)}</div>` : ''; }
 function rwRel(k) {
   _rwForm.rel = k; rwNeed('');
   document.querySelectorAll('[data-rel]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rel === k));
-  document.getElementById('rw-relx-box').style.display = k === 'other' ? 'block' : 'none';
   const h = document.getElementById('rw-holder'); if (k === 'student' && !h.value.trim()) h.value = _rwForm.name;
 }
 function rwIbanInput(el) { rwNeed(''); if (el.selectionStart === el.value.length) el.value = rwFmt(rwClean(el.value)); rwIbanMsg(); }
@@ -168,21 +197,27 @@ async function rwPrepFile(file) {
   } finally { URL.revokeObjectURL(src); }
 }
 function rwSubmit(btn) {
-  const f = _rwForm, r = rwCheck(v('rw-iban')), miss = [];
-  f.holder = v('rw-holder').trim(); f.relx = v('rw-relx').trim(); f.iban = v('rw-iban');
-  if (!f.rel || (f.rel === 'other' && f.relx.length < 2)) miss.push('الحساب باسم من');
-  if (f.holder.length < 2) miss.push('اسم صاحب الحساب');
-  if (!r.ok) miss.push('رقم الآيبان الصحيح');
-  if (!f.file && !f.path) miss.push('شهادة الآيبان');
+  const f = _rwForm, c = rwCivil(v('rw-civil')), nat = (v('rw-nat') === '+' ? v('rw-natx') : v('rw-nat')).trim(), miss = [];
+  const r = f.bro ? {} : rwCheck(v('rw-iban'));
+  if (!c.ok) miss.push('الرقم المدني الصحيح للطالب');
+  if (nat.length < 2) miss.push('جنسية الطالب');
+  if (!f.bro) {
+    f.holder = v('rw-holder').trim();
+    if (!f.rel) miss.push('الحساب باسم من');
+    if (f.holder.length < 2) miss.push('اسم صاحب الحساب');
+    if (!r.ok) miss.push('رقم الآيبان الصحيح');
+    if (!f.file && !f.path) miss.push('شهادة الآيبان');
+  }
   if (miss.length) { rwNeed('باقي: ' + miss.join('، ')); return; }
   return rwBusy(btn, '⏳ جارٍ الإرسال...', async () => {
-    if (!f.path) { // عند إعادة المحاولة لا تُرفع الشهادة مرتين
+    if (!f.bro && !f.path) { // عند إعادة المحاولة لا تُرفع الشهادة مرتين
       const path = `${CU.id}/${crypto.randomUUID()}.${f.file.ext}`;
       const { error } = await sb.storage.from(RW_BUCKET).upload(path, f.file.blob, { contentType: f.file.type, upsert: false });
       if (error) throw new Error(/row-level|policy|unauthor/i.test(error.message) ? 'تعذر رفع الشهادة. حدّث الصفحة وحاول مرة أخرى' : 'تعذر رفع الشهادة. تأكد من الإنترنت ثم حاول مرة أخرى');
       f.path = path;
     }
-    await rwRpc('reward_submit', { p_student: f.id, p_relation: f.rel, p_relation_other: f.rel === 'other' ? f.relx : null, p_holder: f.holder, p_iban: r.iban, p_cert: f.path });
+    if (f.bro) await rwRpc('reward_same', { p_student: f.id, p_from: f.bro.id, p_civil: c.civil, p_nat: nat });
+    else await rwRpc('reward_submit', { p_student: f.id, p_civil: c.civil, p_nat: nat, p_relation: f.rel, p_holder: f.holder, p_iban: r.iban, p_cert: f.path });
     if (f.file && f.file.url) URL.revokeObjectURL(f.file.url);
     _rwForm = null;
     if (f.proxy) { rwCloseModal(); await loadRewards(); } else { await loadMyRewards(); document.getElementById('rw-parent')?.scrollIntoView({ block: 'start' }); }
@@ -196,7 +231,7 @@ async function loadRewards() {
   rwCss(); box.className = 'rw';
   if (_rw.sel) return; // اختيار لم يُحفظ بعد
   if (!_rw.students.length) box.innerHTML = '<div class="empty"><div class="ei">⏳</div><p>جارٍ التحميل...</p></div>';
-  try { const d = await rwRpc('reward_admin_list'); _rw.round = d.round; _rw.students = d.students; rwRender(); }
+  try { const d = await rwRpc('reward_admin_list'); _rw.round = d.round; _rw.students = d.students; rwRender(); rwSweep(); }
   catch (e) { box.innerHTML = `<div class="msg bad">${esc(rwErr(e))}</div><button class="btn btn-o full" onclick="loadRewards()">إعادة المحاولة</button>`; }
 }
 const rwWins = () => _rw.students.filter(s => s.win), rwCnt = k => rwWins().filter(s => s.status === k).length;
@@ -210,7 +245,7 @@ const rwToRemind = () => { const m = rwSentLog(); return rwWins().filter(s => (s
 function rwRender() {
   const box = document.getElementById('rw-admin'); if (!box) return;
   if (!_rw.round) {
-    box.innerHTML = `<div class="rw-box"><h3>ابدأ مكافآت جديدة</h3><label class="lab" for="rw-name">الاسم</label><input type="text" id="rw-name" maxlength="80" placeholder="مثال: اختبارات يناير 2027"><button class="btn btn-g full" onclick="rwStart(this)">التالي: اختيار المتفوقين</button></div>`; return;
+    box.innerHTML = `<div class="rw-box"><h3>ابدأ مكافآت جديدة</h3><label class="lab" for="rw-name">الاسم</label><input type="text" id="rw-name" maxlength="80" placeholder="مثال: اختبارات يناير 2027"><button class="btn btn-g full" onclick="rwStart(this)">التالي: اختيار المتفوقين</button></div>${rwSavedBox()}`; return;
   }
   const n = rwWins().length, ok = rwCnt('ok'), rem = rwToRemind().length;
   box.innerHTML = `<div class="hint">${esc(_rw.round.name)} · ${n} متفوقاً</div>
@@ -219,7 +254,7 @@ function rwRender() {
     <div class="rw-box"><h3>اكتمل ${ok} من ${n}</h3><div class="bar">${[['ok', '#1d6b3a'], ['sent', '#14568f'], ['fix', '#a3262b']].map(([k, c]) => `<i style="width:${n ? rwCnt(k) / n * 100 : 0}%;background:${c}"></i>`).join('')}</div>
       <button class="btn btn-gold full" onclick="rwRemindAll()" ${rem ? '' : 'disabled'}>إرسال الطلب أو التذكير بالواتساب (${rem})</button></div>
     <div class="rw-box"><div class="row"><input type="search" id="rw-q" aria-label="بحث بالاسم" placeholder="بحث باسم الطالب" value="${esc(_rw.q)}" oninput="rwSearch(this.value)" style="flex:1;width:auto"><button class="btn btn-o" style="flex:none" onclick="rwFilter('all')" ${_rw.filter === 'all' ? 'disabled' : ''}>عرض الكل</button></div><div id="rw-rows"></div></div>
-    <div class="rw-box"><h3>بعد صرف المكافآت</h3><div class="hint">احذف أرقام الحسابات والشهادات من البرنامج.</div><button class="btn btn-r" style="margin-top:10px" onclick="rwWipeOpen()">حذف البيانات بعد الصرف</button></div>`;
+    <div class="rw-box"><h3>بعد صرف المكافآت</h3><div class="hint">تُنهي هذه المكافآت لتبدأ غيرها لاحقاً. البيانات تبقى محفوظة.</div><button class="btn btn-o full" onclick="rwCloseOpen()">إنهاء هذه المكافآت</button></div>${rwSavedBox()}`;
   rwRows();
 }
 function rwRows() {
@@ -281,8 +316,10 @@ function rwPickCancel() { _rw.sel = null; loadRewards(); }
 // ---------- المراجعة ----------
 async function rwReviewOpen(id) {
   const s = _rw.students.find(x => x.id === id); if (!s) return;
+  const c = rwCivil(s.civil), old = rwCivil(s.civil_db).civil, note = [c.warn, old && old !== s.civil ? 'المسجل في البرنامج رقم مختلف: ' + old : ''].filter(Boolean).join('. ');
   rwModal(s.name, `<div class="cols"><div><h3>الشهادة</h3><div id="rw-cert" class="hint">⏳ جارٍ فتح الشهادة...</div></div><div><h3>المكتوب</h3>
-    <dl><dt>صاحب الحساب</dt><dd>${esc(s.holder)}</dd><dt>صلته</dt><dd>${esc(rwRelText(s))}</dd><dt>البنك</dt><dd>${esc(rwBank(s.iban) || s.iban.slice(4, 8))}</dd><dt>الآيبان</dt><dd><span class="ltr">${esc(rwFmt(s.iban))}</span></dd></dl>
+    <dl><dt>صاحب الحساب</dt><dd>${esc(s.holder)}</dd><dt>الحساب باسم</dt><dd>${RW_REL[s.relation]}</dd><dt>البنك</dt><dd>${esc(rwBank(s.iban) || s.iban.slice(4, 8))}</dd><dt>الآيبان</dt><dd><span class="ltr">${esc(rwFmt(s.iban))}</span></dd>
+    <dt>الرقم المدني</dt><dd>${esc(s.civil)}</dd><dt>العمر</dt><dd>${c.age} سنة</dd><dt>الجنسية</dt><dd>${esc(s.nat)}</dd></dl>${note ? `<div class="msg wait">${esc(note)}</div>` : ''}
     ${s.status === 'fix' ? `<div class="msg bad">أُعيد لولي الأمر: ${esc(s.reason)}</div>${s.has_account && s.phone ? `<button class="btn btn-gold full" onclick="rwRemind('${s.id}')">تذكيره بالواتساب</button>` : ''}<button class="btn btn-o full" onclick="rwOpenProxy('${s.id}')">إدخال من الإدارة</button>`
       : `${s.status === 'ok' ? '<div class="msg ok">معتمد وجاهز للكشف</div>' : `<p style="margin-top:12px">قارن الاسم والرقم بالشهادة.</p><button class="btn btn-g full" id="rw-ok" disabled onclick="rwReview(this,'${s.id}',true)">مطابق، اعتماد</button>`}
       <span class="lab">${s.status === 'ok' ? 'اكتشفت خطأ؟ أعده' : 'أو أعده'} لولي الأمر بسبب:</span><div class="row">${RW_REASONS.map((r, i) => `<button class="btn btn-o" style="border-color:#a3262b;color:#a3262b" onclick="rwReview(this,'${s.id}',false,${i})">${r}</button>`).join('')}</div>`}</div></div>`);
@@ -292,7 +329,6 @@ async function rwReviewOpen(id) {
   if (/\.pdf$/.test(s.cert)) { box.innerHTML = `<a class="btn btn-o" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="${u}">📄 فتح الشهادة (PDF)</a>`; box.firstChild.addEventListener('click', ready); }
   else { box.innerHTML = `<a target="_blank" rel="noopener" href="${u}"><img class="cert" alt="شهادة الآيبان"></a><div class="hint">اضغط الصورة لتكبيرها</div>`; const im = box.querySelector('img'); im.onload = ready; im.onerror = () => { box.innerHTML = '<div class="msg bad">تعذر عرض الشهادة</div>'; }; im.src = data.signedUrl; }
 }
-function rwRelText(s) { return s.relation === 'other' ? s.relation_other : RW_REL[s.relation]; }
 function rwReview(btn, id, ok, i) {
   const s = _rw.students.find(x => x.id === id);
   return rwBusy(btn, '⏳ لحظة...', async () => { try { await rwRpc('reward_review', { p_student: id, p_ok: ok, p_reason: ok ? null : RW_REASONS[i], p_seen: s.at }); } finally { rwCloseModal(); await loadRewards(); } });
@@ -315,15 +351,16 @@ function rwWaSend() { const w = _rw.wa, s = w.L[w.i]; window.open(`https://wa.me
 function rwWaSkip() { _rw.wa.i++; rwWaShow(); }
 
 // ---------- الكشف ----------
-const RW_HEAD = ['م', 'اسم الطالب', 'الحلقة', 'اسم صاحب الحساب', 'صلته بالطالب', 'البنك', 'رقم الآيبان', 'ملف الشهادة'];
+// الأعمدة كما طلبتها الإدارة الرئيسية (2026-12-24)
+const RW_HEAD = ['م', 'الاسم', 'العمر', 'الجنسية', 'الرقم المدني', 'رقم الآيبان', 'الحساب باسم'];
 const rwOkList = () => rwWins().filter(s => s.status === 'ok');
 function rwCertName(s, i) { return `${String(i + 1).padStart(2, '0')}-${s.name.replace(/[\\/:*?"<>|]/g, '')}.${/\.pdf$/.test(s.cert) ? 'pdf' : 'jpg'}`; }
-function rwSheetRows() { return rwOkList().map((s, i) => [i + 1, s.name, s.circle, s.holder, rwRelText(s), rwBank(s.iban) || s.iban.slice(4, 8), s.iban, rwCertName(s, i)]); }
+function rwSheetRows() { return rwOkList().map((s, i) => [i + 1, s.name, rwCivil(s.civil).age, s.nat, s.civil, s.iban, RW_REL[s.relation]]); }
 function rwExportOpen() {
   const n = rwOkList().length, all = rwWins().length;
   rwModal('كشف الإدارة الرئيسية', `${n < all ? `<div class="msg wait">الكشف للمعتمدين فقط: ${n} من ${all}</div>` : `<div class="msg ok">اكتمل الجميع: ${n}</div>`}
     <button class="btn btn-g full" onclick="rwExcel()">1. تنزيل كشف Excel</button><button class="btn btn-g full" onclick="rwCerts(this)">2. تنزيل الشهادات في ملف واحد</button>
-    <div class="hint" style="margin-top:10px">رقم كل شهادة هو رقم الطالب نفسه في الكشف. الملفان فيهما بيانات بنكية، فاحذفهما من جهازك بعد إرسالهما.</div>`);
+    <div class="hint" style="margin-top:10px">رقم كل شهادة هو رقم الطالب نفسه في الكشف. الملفان فيهما بيانات خاصة، فاحذفهما من جهازك بعد إرسالهما.</div>`);
 }
 function rwExcel() { rwDownload(new Blob([rwXlsx(_rw.round.name, RW_HEAD, rwSheetRows())], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `كشف-مكافآت-المتفوقين-${rwDay()}.xlsx`); }
 function rwCerts(btn) {
@@ -362,32 +399,52 @@ function rwXlsx(title, head, rows) {
   const X = s => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), col = i => String.fromCharCode(65 + i);
   const cell = (x, r, i, st) => typeof x === 'number' ? `<c r="${col(i)}${r}" s="${st}"><v>${x}</v></c>` : `<c r="${col(i)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(x)}</t></is></c>`;
   const row = (L, r, st) => `<row r="${r}">${L.map((x, i) => cell(x, r, i, st)).join('')}</row>`, H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/', S = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
-  const w = [5, 30, 24, 30, 14, 24, 36, 34];
+  const w = [6, 34, 8, 16, 18, 38, 16];
   return rwZip([
     ['[Content_Types].xml', `${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${S}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${S}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${S}styles+xml"/></Types>`],
     ['_rels/.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml', `${H}<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="الكشف" sheetId="1" r:id="rId1"/></sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml', `${H}<styleSheet xmlns="${M}"><fonts count="3"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="14"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1A5230"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" xfId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="49" xfId="0" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf><xf numFmtId="0" xfId="0" fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
-    ['xl/worksheets/sheet1.xml', `${H}<worksheet xmlns="${M}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${w.map((x, i) => `<col min="${i + 1}" max="${i + 1}" width="${x}" customWidth="1"/>`).join('')}</cols><sheetData>${row(['مكافآت المتفوقين — ' + title], 1, 3)}${row(head, 2, 1)}${rows.map((r, i) => row(r, i + 3, 2)).join('')}</sheetData><mergeCells count="1"><mergeCell ref="A1:H1"/></mergeCells><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`]
+    ['xl/worksheets/sheet1.xml', `${H}<worksheet xmlns="${M}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${w.map((x, i) => `<col min="${i + 1}" max="${i + 1}" width="${x}" customWidth="1"/>`).join('')}</cols><sheetData>${row(['مكافآت المتفوقين — ' + title], 1, 3)}${row(head, 2, 1)}${rows.map((r, i) => row(r, i + 3, 2)).join('')}</sheetData><mergeCells count="1"><mergeCell ref="A1:${col(head.length - 1)}1"/></mergeCells><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`]
   ]);
 }
 
-// ---------- الحذف بعد الصرف ----------
-function rwWipeOpen() {
+// ---------- الإنهاء والحذف الاختياري ----------
+const rwSaved = () => _rw.students.filter(s => s.saved);
+function rwSavedBox() {
+  const n = rwSaved().length;
+  return n ? `<div class="rw-box"><h3>البيانات المحفوظة (${n})</h3><div class="hint">لا يراها إلا المدير، وتوفّر على ولي الأمر إدخالها في المكافأة القادمة.</div><button class="btn btn-o full" onclick="rwSavedOpen()">حذف بيانات طالب</button></div>` : '';
+}
+function rwCloseOpen() {
   const left = rwWins().length - rwCnt('ok');
-  rwModal('حذف البيانات بعد الصرف', `<div>تُحذف أرقام الآيبان والشهادات كلها من البرنامج نهائياً، وتُغلق «${esc(_rw.round.name)}».</div>${left ? `<div class="msg bad">تنبيه: ${left} لم تُعتمد بياناتهم بعد.</div>` : ''}<div class="msg wait">نزّل الكشف والشهادات قبل الحذف.</div>
-    <label class="lab" for="rw-del">اكتب كلمة «حذف» للتأكيد</label><input type="text" id="rw-del" autocomplete="off"><button class="btn btn-r full" onclick="rwWipe(this)">احذف نهائياً</button><button class="btn btn-o full" onclick="rwCloseModal()">إلغاء</button>`);
+  rwModal('إنهاء المكافآت', `<div>تُغلق «${esc(_rw.round.name)}»، ولا يستطيع أولياء الأمور الإرسال بعدها. البيانات المعتمدة تبقى محفوظة للمكافأة القادمة.</div>${left ? `<div class="msg bad">تنبيه: ${left} لم تُعتمد بياناتهم بعد.</div>` : ''}<div class="msg wait">نزّل الكشف والشهادات قبل الإنهاء.</div>
+    <button class="btn btn-g full" onclick="rwClose(this)">إنهاء</button><button class="btn btn-o full" onclick="rwCloseModal()">رجوع</button>`);
 }
-function rwWipe(btn) {
+function rwClose(btn) { return rwBusy(btn, '⏳ لحظة...', async () => { await rwRpc('reward_close'); _rw.filter = 'all'; _rw.q = ''; rwCloseModal(); await loadRewards(); window.scrollTo(0, 0); }); }
+function rwSavedOpen() {
+  rwModal('حذف بيانات طالب', `<div class="hint">مثلاً عند خروج الطالب من المركز.</div><input type="search" id="rw-sq" aria-label="بحث بالاسم" placeholder="بحث باسم الطالب" oninput="rwSavedRows()" style="margin-top:8px"><div id="rw-saved"></div>
+    <details style="margin-top:14px;border:0"><summary style="color:#a3262b">حذف بيانات الجميع</summary><label class="lab" for="rw-del" style="margin-top:0">اكتب كلمة «حذف» للتأكيد</label><input type="text" id="rw-del" autocomplete="off"><button class="btn btn-r full" onclick="rwForgetAll(this)">احذف بيانات الجميع نهائياً</button></details>`);
+  rwSavedRows();
+}
+function rwSavedRows() {
+  const q = rwNorm(v('rw-sq'));
+  document.getElementById('rw-saved').innerHTML = rwSaved().filter(s => rwNorm(s.name).includes(q)).map(s => `<div class="li"><div><b>${esc(s.name)}</b><div class="hint">${esc(s.circle)}</div></div><button class="btn btn-o" style="border-color:#a3262b;color:#a3262b" onclick="rwForget(this,'${s.id}')">حذف</button></div>`).join('') || '<div class="hint" style="padding:16px 0">لا يوجد طلاب هنا.</div>';
+}
+// الضغطة الأولى تطلب التأكيد، والثانية تحذف
+function rwForget(btn, id) {
+  if (!btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = 'تأكيد الحذف'; btn.className = 'btn btn-r'; btn.style.color = '#fff'; return; }
+  return rwBusy(btn, '⏳ جارٍ الحذف...', async () => { await rwForgetDo({ p_student: id, p_all: false }); if (rwSaved().length) rwSavedOpen(); else rwCloseModal(); });
+}
+function rwForgetAll(btn) {
   if (v('rw-del').trim() !== 'حذف') { showGlobalError('اكتب كلمة «حذف» للتأكيد'); return; }
-  return rwBusy(btn, '⏳ جارٍ الحذف...', async () => {
-    const st = sb.storage.from(RW_BUCKET), ls = async p => { const { data, error } = await st.list(p, { limit: 1000 }); if (error) throw error; return data || []; };
-    for (const dir of await ls('')) {
-      const names = (await ls(dir.name)).map(f => dir.name + '/' + f.name);
-      if (names.length) { const { error } = await st.remove(names); if (error) throw error; }
-    }
-    await rwRpc('reward_close'); // ترفض إن بقيت شهادة واحدة
-    _rw.students = []; _rw.filter = 'all'; rwCloseModal(); await loadRewards();
-  });
+  return rwBusy(btn, '⏳ جارٍ الحذف...', async () => { await rwForgetDo({ p_student: null, p_all: true }); rwCloseModal(); });
 }
+async function rwForgetDo(args) {
+  const paths = await rwRpc('reward_forget', args); // تُحذف الأرقام هنا، ثم ملفات الشهادات
+  try { await rwRemove(paths); } catch (e) { showGlobalError('حُذفت الأرقام، وتعذر حذف ملف الشهادة الآن. سيُحذف تلقائياً عند فتح هذه الصفحة بعد يوم'); }
+  await loadRewards();
+}
+async function rwRemove(paths) { for (let i = 0; i < (paths || []).length; i += 100) { const { error } = await sb.storage.from(RW_BUCKET).remove(paths.slice(i, i + 100)); if (error) throw error; } }
+// شهادات استُبدلت أو حُذف أصحابها: تُنظَّف بصمت عند فتح المدير للصفحة
+async function rwSweep() { if (_rw.swept) return; _rw.swept = true; try { await rwRemove(await rwRpc('reward_orphans')); } catch (e) { console.error(e && e.code); } }
