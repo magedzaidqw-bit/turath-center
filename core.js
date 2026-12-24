@@ -283,6 +283,7 @@ function buildNav() {
       {id:'evaluations',l:'⭐ تقييم المحفظين'},{id:'reports-view',l:'📊 التقارير الشهرية'},{id:'ideal',l:'🌟 المحفظ المثالي'},{id:'top3',l:'🏆 الفرسان'},
       {id:'parent-messages',l:'✉️ رسائل أولياء الأمور'},{id:'donors',l:'💚 المتبرعون'}
     ];
+    if (window.RW_READY) tabs.push({id:'rewards',l:'🏦 مكافآت المتفوقين'});
   } else if (CP.role === 'supervisor') {
     tabs = [{id:'sup-home',l:'🔔 متابعة حلقاتي والنشاط'},{id:'sup-compare',l:'📊 مقارنة الحلقات'},{id:'evaluations',l:'⭐ تقييم المحفظين'},{id:'reports-view',l:'📊 التقارير الشهرية'},{id:'ideal',l:'🌟 المحفظ المثالي'},{id:'top3',l:'🏆 الفرسان'}];
   } else if (CP.role === 'teacher') {
@@ -339,12 +340,13 @@ function loadPage(id) {
     supervisors: loadSupervisors, students: loadStudents, attendance: initAtt,
     memorization: () => { loadMemo(); populateMemoStudents(); populateMemoCircleFilter(); },
     behavior: () => { loadBehavior(); populateStudentsForRole('beh-student'); populateSel('beh-circle', CP.role==='teacher'?null:'circles').then(()=>{ if(CP.role==='teacher') sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).then(({data})=>{ const s=document.getElementById('beh-circle'); if(s&&data) { s.innerHTML='<option value="">اختر الحلقة</option>'+data.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''); if(data.length===1){s.value=data[0].id;loadBehStudents();} } }); }); },
-    evaluations: loadEvals, top3: loadTop3, ideal: loadIdeal, parent: loadParent,
+    evaluations: loadEvals, top3: loadTop3, ideal: loadIdeal, parent: () => { loadParent(); window.loadMyRewards?.(); },
     'teacher-home': loadTeacherHome, 'sup-home': loadActivity, 'sup-compare': loadSupCompare,
     'weekly-report': initWeeklyReport, 'monthly-report': initMonthlyReport, 'reports-view': initReportsView,
     'donors': loadDonors,
     'parent-messages': loadParentMessages,
-    'weekly-value': loadWeeklyValue
+    'weekly-value': loadWeeklyValue,
+    'rewards': () => window.loadRewards?.()
   };
   if (loaders[id]) loaders[id]();
 }
@@ -576,9 +578,15 @@ function buildPages() {
     <div id="wv-history"></div>
   </div>
 
+  <div class="page" id="p-rewards">
+    <div class="stitle">🏦 مكافآت المتفوقين</div>
+    <div id="rw-admin"></div>
+  </div>
+
   <div class="page" id="p-parent">
     <div class="stitle">👨‍👦 متابعة ابني</div>
     <div id="wv-strip-parent"></div>
+    <div id="rw-parent"></div>
     <div id="parent-content"><div class="empty"><div class="ei">⏳</div><p>جارٍ التحميل...</p></div></div>
   </div>
 
