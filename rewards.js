@@ -280,7 +280,7 @@ function rwStart(btn) {
 function rwPickOpen() { _rw.sel = new Set(rwWins().map(s => s.id)); _rw.score = new Map(); _rw.bands = RW_BANDS.map(([name, min]) => ({ name, min, on: false })); rwPickRender(); rwExamLoad(); window.scrollTo(0, 0); }
 function rwPickRender() {
   const by = {}; _rw.students.forEach(s => (by[s.circle] = by[s.circle] || []).push(s));
-  document.getElementById('rw-admin').innerHTML = `<div class="rw-box"><div id="rw-exam"></div><h3>الأسرع: الصق قائمة الأسماء</h3><div class="hint">سطر لكل طالب. إن كتبت الدرجة بعد الاسم اخترت المتفوقين بالتقدير، مثال: أنس سعد ناصر 97</div><textarea id="rw-names" rows="5" aria-label="أسماء المتفوقين" style="margin-top:8px"></textarea><button class="btn btn-o full" onclick="rwPaste()">تحديد هذه الأسماء</button><div id="rw-paste-msg" aria-live="polite"></div></div><div id="rw-bands"></div>
+  document.getElementById('rw-admin').innerHTML = `<div class="rw-box"><div id="rw-exam"></div><h3>1. كشف الدرجات</h3><div class="hint">فيه أسماء الطلاب، صفحة لكل حلقة. يكتب المختبِرون الدرجات فيه.</div><button class="btn btn-o full" style="margin-bottom:18px" onclick="rwMarksSheet()">تنزيل كشف الدرجات (Excel)</button><h3>2. الصق الأسماء والدرجات</h3><div class="hint">انسخ الصفوف من الكشف والصقها هنا، أو اكتب سطراً لكل طالب، مثال: أنس سعد ناصر 97</div><textarea id="rw-names" rows="5" aria-label="أسماء المتفوقين" style="margin-top:8px"></textarea><button class="btn btn-o full" onclick="rwPaste()">تحديد هذه الأسماء</button><div id="rw-paste-msg" aria-live="polite"></div></div><div id="rw-bands"></div>
     <div class="rw-box"><h3>أو حدّد من الحلقات</h3>${Object.keys(by).map((c, i) => `<details><summary data-ci="${i}"></summary>${by[c].map(s => { const lock = s.win && s.status !== 'none'; return `<label class="pick"><input type="checkbox" data-sid="${s.id}" ${lock ? 'disabled' : ''} onchange="rwPickSet('${s.id}',this.checked)"><span>${esc(s.name)}</span>${lock ? '<span class="hint">أُرسلت بياناته</span>' : ''}</label>`; }).join('')}</details>`).join('')}</div>
     <div class="rw-save row"><button class="btn btn-g" id="rw-pick-save" onclick="rwPickSave(this)"></button><button class="btn btn-o" onclick="rwPickCancel()">رجوع دون حفظ</button></div>`;
   _rw.circles = Object.entries(by); rwPickSync();
@@ -291,8 +291,20 @@ function rwPickSync() {
   document.getElementById('rw-pick-save').textContent = `حفظ المتفوقين (${_rw.sel.size})`;
 }
 function rwPickSet(id, on) { _rw.sel[on ? 'add' : 'delete'](id); rwPickSync(); }
+// كشف فارغ الدرجات بأسماء تراث نفسها، صفحة لكل حلقة، يملؤه المحفظون ثم تُنسخ صفوفه إلى خانة اللصق فتتطابق الأسماء
+const RW_MARKS_HEAD = ['م', 'الاسم', 'الحلقة', 'الدرجة من 100'];
+function rwMarksSheet() {
+  let i = 0; const rows = _rw.circles.flatMap(([c, L]) => L.map(s => [++i, s.name, c, '']));
+  let n = 0; const breaks = _rw.circles.slice(0, -1).map(([, L]) => (n += L.length) + 2);
+  rwDownload(new Blob([rwXlsx('كشف درجات الاختبار — ' + _rw.round.name, RW_MARKS_HEAD, rows, [5, 32, 22, 14], breaks)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `كشف-الدرجات-${rwDay()}.xlsx`);
+}
 // السطر: ترقيم اختياري، ثم الاسم، ثم الدرجة إن وُجدت (آخر رقم في السطر)
 function rwParseLine(raw) {
+  if (/\t/.test(raw)) { // منسوخ من Excel: الاسم أول خانة فيها حروف، والدرجة آخر خانة رقمية بعدها
+    const c = raw.split('\t').map(x => x.trim()), i = c.findIndex(x => /[\u0621-\u064A]/.test(x)); if (i < 0 || c.includes(RW_MARKS_HEAD[1])) return { name: '', score: null };
+    const g = c.slice(i + 1).map(x => rwParseLine('س ' + x)).filter((x, k) => x.name === 'س' && x.score !== null).pop();
+    return { name: rwParseLine(c[i]).name, score: g ? g.score : c.length === i + 1 ? rwParseLine(c[i]).score : null };
+  }
   const t = raw.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/(\d)[٫,،](?=\d)/g, '$1.').replace(/\/\s*100\s*$/, '').replace(/^[\s\d.\-–)(ـ]+/, '').trim();
   const nums = t.match(/\d+(\.\d+)?/g);
   return { name: t.replace(/[\d.%:|\-–ـ/()]+/g, ' ').replace(/\s+/g, ' ').trim(), score: nums ? +nums[nums.length - 1] : null };
@@ -314,10 +326,10 @@ function rwMatchNames(text, students) {
   return { hit, miss, graded, score };
 }
 function rwPaste() {
-  const { hit, miss, graded, score } = rwMatchNames(v('rw-names'), _rw.students), box = document.getElementById('rw-paste-msg');
+  const { hit, miss: all, graded, score } = rwMatchNames(v('rw-names'), _rw.students), none = all.filter(m => m.why === 'بلا درجة'), miss = all.filter(m => m.why !== 'بلا درجة'), box = document.getElementById('rw-paste-msg');
   if (graded) { score.forEach((g, id) => _rw.score.set(id, g)); rwBandApply(); rwBandRender(); } else { hit.forEach(id => _rw.sel.add(id)); rwPickSync(); }
-  if (!hit.length && !miss.length) { box.innerHTML = '<div class="msg wait">الصق الأسماء أولاً</div>'; return; }
-  box.innerHTML = `<div class="msg ok">${graded ? 'قُرئت درجات' : 'تم تحديد'} ${new Set(hit).size}${graded ? '. اختر التقديرات بالأسفل' : ''}</div>` + (miss.length ? `<div class="msg bad">${miss.length} لم يُقرأ. راجعه:</div>` + miss.map(m => `<div style="padding:8px 0;border-bottom:1px solid var(--gray)"><b>${esc(m.raw)}</b>${m.near.length ? `<div class="hint">اضغط الاسم الصحيح:</div><div class="row" style="margin-top:4px">${m.near.map(s => `<button class="btn btn-o" onclick="rwPickNear(this,'${s.id}',${m.score})">${esc(s.name)} · ${esc(s.circle)}</button>`).join('')}</div>` : `<div class="hint">${m.why || 'لا يوجد اسم قريب. ابحث عنه في الحلقات بالأسفل.'}</div>`}</div>`).join('') : '');
+  if (!hit.length && !all.length) { box.innerHTML = '<div class="msg wait">الصق الأسماء أولاً</div>'; return; }
+  box.innerHTML = `<div class="msg ok">${graded ? 'قُرئت درجات' : 'تم تحديد'} ${new Set(hit).size}${graded ? '. اختر التقديرات بالأسفل' : ''}</div>` + (none.length ? `<details style="border:0"><summary>${none.length} بلا درجة، لن يُحسبوا</summary><div class="hint">${none.map(m => esc(m.raw)).join('، ')}</div></details>` : '') + (miss.length ? `<div class="msg bad">${miss.length} لم يُقرأ. راجعه:</div>` + miss.map(m => `<div style="padding:8px 0;border-bottom:1px solid var(--gray)"><b>${esc(m.raw)}</b>${m.near.length ? `<div class="hint">اضغط الاسم الصحيح:</div><div class="row" style="margin-top:4px">${m.near.map(s => `<button class="btn btn-o" onclick="rwPickNear(this,'${s.id}',${m.score})">${esc(s.name)} · ${esc(s.circle)}</button>`).join('')}</div>` : `<div class="hint">${m.why || 'لا يوجد اسم قريب. ابحث عنه في الحلقات بالأسفل.'}</div>`}</div>`).join('') : '');
 }
 function rwPickNear(btn, id, g) {
   if (g === null) { _rw.sel.add(id); rwPickSync(); } else { _rw.score.set(id, g); rwBandApply(); rwBandRender(); }
@@ -410,7 +422,7 @@ function rwExportOpen() {
     <button class="btn btn-g full" onclick="rwExcel()">1. تنزيل كشف Excel</button><button class="btn btn-g full" onclick="rwCerts(this)">2. تنزيل الشهادات في ملف واحد</button>
     <div class="hint" style="margin-top:10px">رقم كل شهادة هو رقم الطالب نفسه في الكشف. الملفان فيهما بيانات خاصة، فاحذفهما من جهازك بعد إرسالهما.</div>`);
 }
-function rwExcel() { rwDownload(new Blob([rwXlsx(_rw.round.name, RW_HEAD, rwSheetRows())], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `كشف-مكافآت-المتفوقين-${rwDay()}.xlsx`); }
+function rwExcel() { rwDownload(new Blob([rwXlsx('مكافآت المتفوقين — ' + _rw.round.name, RW_HEAD, rwSheetRows())], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `كشف-مكافآت-المتفوقين-${rwDay()}.xlsx`); }
 function rwCerts(btn) {
   return rwBusy(btn, '⏳ جارٍ التجهيز...', async say => {
     const L = rwOkList(), files = [];
@@ -443,18 +455,18 @@ function rwZip(files) {
   const all = [...parts, ...dir, new Uint8Array(e.buffer)], out = new Uint8Array(off + dl + 22); let p = 0; for (const x of all) { out.set(x, p); p += x.length; }
   return out;
 }
-function rwXlsx(title, head, rows) {
+// breaks: صفوف يبدأ بعدها ورقة جديدة عند الطباعة
+function rwXlsx(title, head, rows, w = [6, 34, 8, 16, 18, 38, 16], breaks = null) {
   const X = s => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), col = i => String.fromCharCode(65 + i);
   const cell = (x, r, i, st) => typeof x === 'number' ? `<c r="${col(i)}${r}" s="${st}"><v>${x}</v></c>` : `<c r="${col(i)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(x)}</t></is></c>`;
   const row = (L, r, st) => `<row r="${r}">${L.map((x, i) => cell(x, r, i, st)).join('')}</row>`, H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/', S = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
-  const w = [6, 34, 8, 16, 18, 38, 16];
   return rwZip([
     ['[Content_Types].xml', `${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${S}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${S}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${S}styles+xml"/></Types>`],
     ['_rels/.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml', `${H}<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="الكشف" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/workbook.xml', `${H}<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="الكشف" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'الكشف'!$1:$2</definedName></definedNames></workbook>`],
     ['xl/_rels/workbook.xml.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml', `${H}<styleSheet xmlns="${M}"><fonts count="3"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="14"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1A5230"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" xfId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="49" xfId="0" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf><xf numFmtId="0" xfId="0" fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
-    ['xl/worksheets/sheet1.xml', `${H}<worksheet xmlns="${M}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${w.map((x, i) => `<col min="${i + 1}" max="${i + 1}" width="${x}" customWidth="1"/>`).join('')}</cols><sheetData>${row(['مكافآت المتفوقين — ' + title], 1, 3)}${row(head, 2, 1)}${rows.map((r, i) => row(r, i + 3, 2)).join('')}</sheetData><mergeCells count="1"><mergeCell ref="A1:${col(head.length - 1)}1"/></mergeCells><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`]
+    ['xl/worksheets/sheet1.xml', `${H}<worksheet xmlns="${M}">${breaks ? '' : '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'}<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${breaks ? '<sheetFormatPr defaultRowHeight="24" customHeight="1"/>' : ''}<cols>${w.map((x, i) => `<col min="${i + 1}" max="${i + 1}" width="${x}" customWidth="1"/>`).join('')}</cols><sheetData>${row([title], 1, 3)}${row(head, 2, 1)}${rows.map((r, i) => row(r, i + 3, 2)).join('')}</sheetData><mergeCells count="1"><mergeCell ref="A1:${col(head.length - 1)}1"/></mergeCells>${breaks ? `<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait"/><rowBreaks count="${breaks.length}" manualBreakCount="${breaks.length}">${breaks.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '<pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/>'}</worksheet>`]
   ]);
 }
 
