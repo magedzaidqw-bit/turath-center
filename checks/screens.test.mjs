@@ -131,10 +131,15 @@ await ok('التسجيل الفردي: المدى المقلوب داخل الس
   const e = boot({ db: data() }); form(e, { ...memoForm, 'memo-sf': 'البقرة', 'memo-af': 30, 'memo-st': 'البقرة', 'memo-at': 21 }); await e.ev('saveMemo()');
   assert.equal(e.writes().length, 0); assert.match(e.alerts[0], /ترتيب الآيات غير صحيح/);
 });
-const edit = async () => { const e = boot({ db: data() }); const id = e.db.memorization_log[0].id; e.ev(`_editMemoTbl='memorization_log';_editMemoId='${id}'`);
-  form(e, { 'edit-memo-date': '2026-12-10', 'edit-memo-sf': 'البقرة', 'edit-memo-af': 30, 'edit-memo-st': 'البقرة', 'edit-memo-at': 21, 'edit-memo-mastery': 'good' }); await e.ev('saveEditMemo()'); return e; };
-await ok('تعديل السجل: لا يُخزَّن عدد سالب أبداً', async () => { const w = (await edit()).writes()[0]; assert.ok(!w || w.payload.verses_count >= 0); });
-await known('تعديل السجل: المدى المقلوب يُقبل ويُحفظ بصفر آية بلا تنبيه', async () => { assert.equal((await edit()).writes().length, 0); });
+const edit = async (tbl = 'memorization_log', o = {}) => { const e = boot({ db: data() }); const id = e.db[tbl][0].id; e.ev(`_editMemoTbl='${tbl}';_editMemoId='${id}'`);
+  form(e, { 'edit-memo-date': '2026-12-10', 'edit-memo-sf': 'البقرة', 'edit-memo-af': 30, 'edit-memo-st': 'البقرة', 'edit-memo-at': 21, 'edit-memo-mastery': 'good', ...o }); await e.ev('saveEditMemo()'); return e; };
+await ok('تعديل السجل: المدى المقلوب مرفوض برسالة ولا يُحفظ، في الحفظ والمراجعة', async () => {
+  for (const tbl of ['memorization_log', 'review_log']) { const e = await edit(tbl); assert.equal(e.writes().length, 0, tbl); assert.match(e.alerts[0], /ترتيب الآيات غير صحيح/); }
+});
+await ok('تعديل السجل: المدى الصحيح يُحفظ بعدده، في الاتجاهين', async () => {
+  assert.equal((await edit('memorization_log', { 'edit-memo-at': 35 })).writes()[0].payload.verses_count, 6);
+  assert.equal((await edit('memorization_log', { 'edit-memo-sf': 'الفيل', 'edit-memo-af': 1, 'edit-memo-st': 'التكاثر', 'edit-memo-at': 8 })).writes()[0].payload.verses_count, 25);
+});
 await ok('التسجيل السريع: المقاطع سورةً سورة تساوي عدّ المدى كاملاً، في الاتجاهين', () => {
   const e = boot(); const n = (...a) => J(e.ev(`qkSegments(${a.map(x => JSON.stringify(x)).join(',')})`) || []).reduce((t, x) => t + x.t - x.f + 1, 0);
   for (const r of [['الفيل', 1, 'التكاثر', 8], ['النبأ', 5, 'عبس', 10], ['الملك', 3, 'الملك', 9]]) assert.equal(n(...r), e.ev(`countVerses(${r.map(x => JSON.stringify(x)).join(',')})`));
