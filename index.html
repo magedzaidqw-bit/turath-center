@@ -855,9 +855,11 @@ async function saveEditMemo() {
   const af = parseInt(v('edit-memo-af')) || 0, at = parseInt(v('edit-memo-at')) || 0;
   if (!date || !sf || !st || !af || !at) { alert('أكمل التاريخ والسور والآيات'); return; }
   if (date > today()) { alert('⛔ لا يمكن اختيار تاريخ في المستقبل. تأكد من اليوم والشهر.'); return; }
+  const _editN = countVerses(sf, af, st, at);
+  if (_editN <= 0) { alert('⛔ ترتيب الآيات غير صحيح: بداية المقطع يجب أن تسبق نهايته (من ' + sf + ' آية ' + af + ' إلى ' + st + ' آية ' + at + ').\nلم يُحفظ التعديل. راجع السورة والآية.'); return; }
   const upd = { date, surah_from: sf, ayah_from: af, surah_to: st, ayah_to: at,
     mastery: document.getElementById('edit-memo-mastery').value, notes: document.getElementById('edit-memo-notes').value };
-  if (_editMemoTbl === 'memorization_log') upd.verses_count = countVerses(sf, af, st, at);
+  if (_editMemoTbl === 'memorization_log') upd.verses_count = _editN;
   const { error } = await sb.from(_editMemoTbl).update(upd).eq('id', _editMemoId);
   if (error) { alert('❌ لم يُحفظ التعديل: ' + error.message); return; }
   closeM('m-edit-memo');
