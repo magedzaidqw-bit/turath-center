@@ -303,7 +303,8 @@ function goFirstPage() {
   const fp = CP.role==='admin' ? 'dashboard' : CP.role==='supervisor' ? 'sup-home' : CP.role==='teacher' ? 'teacher-home' : 'parent';
   let lp = null;
   try { lp = localStorage.getItem('turath_lastpage_' + CU.id); } catch(e) {}
-  goPage(lp && document.getElementById('nb-' + lp) ? lp : fp);
+  // المحفّظ يبدأ دائماً من «حلقتي» ليرى متابعة خطط طلابه
+  goPage(CP.role !== 'teacher' && lp && document.getElementById('nb-' + lp) ? lp : fp);
   // إن وُجدت مسودة تسجيل سريع غير محفوظة (أُغلق التطبيق فجأة) نعيد فتحها
   if ((CP.role === 'teacher' || CP.role === 'admin') && qkDraftGet()) setTimeout(() => { openQuick(); }, 600);
 }

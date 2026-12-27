@@ -150,7 +150,7 @@ window.sentryOnLoad = function () {
 
 <script src="config.js?v=1"></script>
 
-<script src="core.js?v=4"></script>
+<script src="core.js?v=5"></script>
 <script src="admin.js?v=3"></script>
 <script src="weekly-parents.js?v=1"></script>
 <script src="attendance-print.js?v=2"></script>
@@ -5123,6 +5123,7 @@ function showReportModal(r) {
     } else q = sb.from('circles').select('id,name,teacher_id,teacher_name,is_official');
     const { data: cs, error: ce } = await q; if (ce) throw ce;
     let circles = (cs || []).filter(c => c.is_official !== false);
+    if (!circles.length && CP.role === 'teacher') circles = cs || []; // محفّظ الحلقة التجريبية: يرى الشاشة، ولا تدخل حلقته في متابعة الإدارة
     if (term.pilot_circle_ids?.length) circles = circles.filter(c => term.pilot_circle_ids.includes(c.id));
     if (!circles.length) return null;
     const students = await fetchAllRows(() => sb.from('students').select('id,full_name,circle_id').in('circle_id', circles.map(c => c.id)).order('full_name'));
