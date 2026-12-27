@@ -26,7 +26,7 @@ window.sentryOnLoad = function () {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 
@@ -5182,7 +5182,7 @@ function showReportModal(r) {
   }
   const byNeed = (a, b) => { const x = rateValues(a.c), y = rateValues(b.c); return x.entry - y.entry || (x.ok ?? 2) - (y.ok ?? 2); };
 
-  function studentRow(r, canApprove) {
+  function studentRow(r, canApprove, bare) {
     const m = ST[r.state], p = r.plan, e = r.ev;
     let body = '';
     if (e) {
@@ -5205,9 +5205,22 @@ function showReportModal(r) {
     const btns = canApprove && p ? `<div style="display:flex;gap:6px;margin-top:6px">
         ${p.status !== 'approved' ? `<button class="btn btn-g btn-sm" onclick="planSetStatus('${p.id}','approved')">✔ اعتماد</button>` : ''}
         ${p.status !== 'returned' ? `<button class="btn btn-o btn-sm" onclick="planSetStatus('${p.id}','returned')">↩ إعادة للتعديل</button>` : ''}</div>` : '';
+    if (bare) return `<div class="pt-d">${body}${tag}${note}</div>`;
     return `<div style="border-bottom:1px solid var(--gray2);padding:10px 0">
       <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><strong>${E(r.s.full_name)}</strong><span style="color:${m.c};font-weight:700;white-space:nowrap">${m.i} ${m.t}</span></div>
       ${body}${tag}${note}${btns}</div>`;
+  }
+  // متابعة المحفّظ: سطر واحد لكل طالب (الأحوج أولاً)، والتفاصيل عند الضغط عليه
+  function trackList(rows) {
+    const line = r => {
+      const e = r.ev, m = ST[r.state], back = r.plan?.status === 'returned' ? ' · أعادها المشرف' : '';
+      const onlyRev = ['red', 'yellow'].includes(r.state) && r.state !== e?.hState; // الحفظ سليم والتأخر في المراجعة
+      const text = !onlyRev && e?.hState === 'done' ? 'أتم الحفظ' : m.t + (onlyRev ? ' في المراجعة' : '');
+      const head = `<div class="pt-h"><b>${E(r.s.full_name)}</b><span style="color:${m.c}">${m.i} ${text}${back}${e ? ` <b style="color:${ST[e.hState].c}">${pct(e.done)}</b>` : ''}</span></div>`;
+      if (!e) return `<div class="pt-r">${head}</div>`;
+      return `<details class="pt-r" data-plan-circle="${r.s.id}"><summary>${head}<div class="pt-b"><i style="width:${pct(e.done)};background:${ST[e.hState].c}"></i><u style="right:${pct(Math.min(e.expected, .995))}"></u></div></summary>${studentRow(r, false, true)}</details>`;
+    };
+    return `${rows.some(r => r.ev) ? '<div class="pt-k">الشريط ما أنجزه من حفظ خطته، والخط الأسود أين ينبغي أن يكون اليوم. اضغط الاسم للتفاصيل.</div>' : ''}${sortRows(rows).map(line).join('')}`;
   }
   const sortRows = rows => [...rows].sort((a, b) => ST[a.state].o - ST[b.state].o || (a.ev?.done ?? 0) - (b.ev?.done ?? 0));
   const termLine = d => `${E(d.term.name)} · من ${d10(d.term.start_date)} إلى ${d10(d.term.end_date)}`;
@@ -5225,11 +5238,7 @@ function showReportModal(r) {
     let body;
     if (CP.role === 'teacher') {
       body = (t <= d10(d.term.end_date) ? `<button class="btn btn-g" style="margin:6px 0" onclick="planEntryOpen()">✏️ إدخال / تعديل الخطط</button>` : '')
-        + (() => {
-          const all = sortRows(d.rows), need = all.filter(r => ['red', 'yellow', 'none'].includes(r.state) || r.plan?.status === 'returned'), rest = all.filter(r => !need.includes(r));
-          const list = a => a.map(r => studentRow(r, false)).join('');
-          return list(need) + (rest.length ? `<details data-plan-circle="rest" style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;font-weight:700">بقية الطلاب (${rest.length})</summary>${list(rest)}</details>` : '');
-        })();
+        + trackList(d.rows);
     } else {
       const list = d.circles.map(ci => { const rows = d.rows.filter(r => r.s.circle_id === ci.id); return { ci, rows, c: counts(rows) }; })
         .filter(x => x.rows.length)
