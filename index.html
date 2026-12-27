@@ -26,7 +26,7 @@ window.sentryOnLoad = function () {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="styles.css?v=2">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 
@@ -4841,6 +4841,7 @@ function showReportModal(r) {
 
 </script>
 <script src="quick-new.js?v=2"></script>
+<script src="plan-new.js?v=1"></script>
 <script src="rewards.js?v=1"></script>
 
 
@@ -5303,6 +5304,7 @@ function showReportModal(r) {
     try { before = await byStudents(ids, c => sb.from('memorization_log').select('id,student_id,surah_from,ayah_from,surah_to,ayah_to,date,created_at').in('student_id', c).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id')); }
     catch (e) { alert('تعذر جلب آخر نقاط الحفظ، أدخل البداية يدوياً'); }
     const AF = {}; before.filter(r => d10(r.date) >= start).forEach(r => (AF[r.student_id] ||= []).push(r));
+    const logs = before; // كل السجل، للشاشة المبسّطة
     const newest = {}; [...before].sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).forEach(r => newest[r.student_id] ||= r);
     before = before.filter(r => d10(r.date) < start);
     const last = {}; before.sort((a, b) => (b.date + b.created_at).localeCompare(a.date + a.created_at)).forEach(r => last[r.student_id] ||= r);
@@ -5366,6 +5368,10 @@ function showReportModal(r) {
     const css = '<style>#m-plan-entry .mb select,#m-plan-entry .mb input{font-family:Cairo,sans-serif;font-size:14px;padding:8px;border:1.5px solid var(--gray2);border-radius:10px;background:#fff}</style>';
     overlay('m-plan-entry', '✏️ خطط الحفظ والمراجعة — ' + E(d.term.name), css + html, () => !dirty || confirm('لم تحفظ ما أدخلته. إغلاق؟'));
     rows.forEach((r, i) => planRowInfo(i));
+    // الشاشة المبسّطة (plan-new.js): إن لم يُحمَّل الملف أو أخطأ تعمل هذه الشاشة وحدها
+    try {
+      window.planNewStart?.({ rows, logs, newest, start, term: d.term, days: d.days.length, NUM, read: readRow, refresh: planRowInfo, range, badMem, valid, nextPoint, posAfter, reviewTarget, describe });
+    } catch (e) { console.error('plan-new', e); document.getElementById('m-plan-entry').classList.remove('pn'); }
   };
   function readRow(i) {
     const g = k => parseInt(document.getElementById(`pl-${k}-${i}`)?.value);
@@ -5413,11 +5419,23 @@ function showReportModal(r) {
     planRevInfo(i, p);
     if (!p.target_surah) { box.textContent = ''; return; }
     const r = range(p);
-    if (!r) { box.innerHTML = `<span style="color:#b42318">تحقق من البداية والهدف: رقم الآية خارج السورة، أو الهدف قبل البداية حسب اتجاه الحفظ</span>`; return; }
+    if (!r) {
+      const why = !p.start_surah || !(p.start_ayah >= 1) || !(p.target_ayah >= 1) ? 'أكمل السورة ورقم الآية في البداية والهدف' : 'الهدف قبل البداية. راجع السورتين أو اتجاه الحفظ';
+      box.innerHTML = `<span style="color:#b42318">${why}</span>`; return;
+    }
     const total = SP.days.length;
     box.innerHTML = `<span style="color:#1f7a45">≈ ${num(r.pages)} وجه · ${total ? num(r.pages * 15 / total) : '—'} سطر في كل يوم دراسي</span>`;
   }
-  window.planRowChange = i => { dirty = true; planRowInfo(i); };
+  // لا تقبل خانة الآية رقماً أكبر من آيات سورتها: يعود إلى آخر آية مع بيان السبب
+  window.planRowChange = i => {
+    dirty = true; let note = '';
+    [['ss', 'sa'], ['ts', 'ta'], ['ns', 'na'], ['bs', 'ba']].forEach(([s, a]) => {
+      const n = parseInt(document.getElementById(`pl-${s}-${i}`)?.value), e = document.getElementById(`pl-${a}-${i}`);
+      if (n && e && parseInt(e.value) > SURAHS[n - 1].v) { e.value = SURAHS[n - 1].v; note = `سورة ${sname(n)} ${SURAHS[n - 1].v} آية فقط`; }
+    });
+    planRowInfo(i);
+    if (note) document.getElementById('pl-info-' + i).insertAdjacentHTML('afterbegin', `<div style="color:#8a6d12;font-weight:700">${note}</div>`);
+  };
   window.planSurah = (i, k) => {
     const n = parseInt(document.getElementById(`pl-${k}-${i}`).value);
     document.getElementById(`pl-${k[0]}a-${i}`).value = n ? (k === 'ss' ? 1 : SURAHS[n - 1].v) : '';
