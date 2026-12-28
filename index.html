@@ -4385,6 +4385,20 @@ async function initMonthlyReport() {
     <div class="empty"><div class="ei">📋</div><p>اختر الشهر والحلقة ثم اضغط "توليد التقرير"</p></div>`;
 }
 
+// يُقفل إرسال تقرير أي شهر بعد يوم 10 من الشهر الذي يليه (والقاعدة تمنع ذلك أيضاً)
+const REPORT_CLOSE_DAY = 10;
+function reportClosed(month, year) {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()) > new Date(year, month, REPORT_CLOSE_DAY);
+}
+// شهر مقفل: يُعرض التقرير المُرسل كما هو دون إعادة توليده، وغير المُرسل لا يُرسل
+async function showClosedReport(month, year, circleId) {
+  const box = document.getElementById('report-preview');
+  const { data: r } = await sb.from('monthly_reports').select('*').eq('teacher_id', CU.id).eq('month', month).eq('year', year).eq('circle_id', circleId).maybeSingle();
+  if (r?.status === 'submitted') { renderReportPreview({ ...r.report_data, teacherNotes: r.teacher_notes }, month, year, r.id, 'submitted'); return; }
+  box.innerHTML = `<div class="card" style="border-right:5px solid #a3262b"><div class="cb" style="line-height:2">🔒 <strong>أُقفل تقرير ${MONTHS_AR[month]} ${year}</strong><br>كان آخر موعد لإرساله ${REPORT_CLOSE_DAY} ${MONTHS_AR[month === 12 ? 1 : month + 1]}. للاستثناء تواصل مع إدارة المركز.</div></div>`;
+}
+
 async function generateMonthlyReport() {
   const month = parseInt(document.getElementById('report-month').value);
   const year = parseInt(document.getElementById('report-year').value);
@@ -4408,6 +4422,7 @@ async function generateMonthlyReport() {
   }
 
   const circleIds = circles.map(c => c.id);
+  if (reportClosed(month, year)) return showClosedReport(month, year, circleIds[0]);
   // حساب آخر يوم في الشهر بشكل صحيح
   const startDate = `${year}-${String(month).padStart(2,'0')}-01`;
   const lastDay = new Date(year, month, 0).getDate();
@@ -4581,6 +4596,7 @@ function renderReportPreview(data, month, year, reportId, status) {
 
 async function submitMonthlyReport(reportId, month, year) {
   const notes = document.getElementById('teacher-notes-input')?.value || '';
+  if (reportClosed(month, year)) { alert(`🔒 أُقفل إرسال تقرير ${MONTHS_AR[month]} ${year}`); return; }
 
   // تحديث التقرير في DB
   const { data: report, error } = await sb.from('monthly_reports')
