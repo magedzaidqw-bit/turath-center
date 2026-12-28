@@ -4360,12 +4360,12 @@ const MONTHS_AR = ['','يناير','فبراير','مارس','أبريل','ما�
 
 async function initMonthlyReport() {
   const now = new Date();
-  const prevMonth = now.getMonth() === 0 ? 12 : now.getMonth();
-  const prevYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  // من يوم 25 يظهر تذكير الشهر الحالي، فيُختار هو تلقائياً؛ وقبله يُختار الشهر الماضي
+  const d = now.getDate() >= 25 ? now : new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const mSel = document.getElementById('report-month');
   const ySel = document.getElementById('report-year');
-  if (mSel) mSel.value = prevMonth;
-  if (ySel) ySel.value = prevYear;
+  if (mSel) mSel.value = d.getMonth() + 1;
+  if (ySel) ySel.value = d.getFullYear();
 
   // ملء قائمة الحلقات
   const circleSel = document.getElementById('report-circle');
