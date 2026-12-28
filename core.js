@@ -181,6 +181,16 @@ async function checkSupervisorEvalReminder() {
   }
 }
 
+// بعد إرسال تقرير الشهر الحالي: يختفي التذكير فوراً دون إعادة فتح البرنامج
+function clearReportReminder(month, year) {
+  const now = new Date();
+  if (parseInt(month) !== now.getMonth() + 1 || parseInt(year) !== now.getFullYear()) return;
+  document.getElementById('report-reminder-banner')?.remove();
+  document.querySelectorAll('.rp-reminder').forEach(x => x.remove());
+  const badge = document.getElementById('notif-badge');
+  if (badge && badge.textContent === '!') { badge.textContent = ''; badge.classList.add('hidden'); }
+}
+
 async function checkMonthlyReportReminder() {
   // تأكد أن المستخدم محفظ فقط
   if (!CP || CP.role !== 'teacher') return;
@@ -257,7 +267,7 @@ async function checkMonthlyReportReminder() {
   const list = document.getElementById('notif-list');
   if (list) {
     const item = document.createElement('div');
-    item.className = 'notif-item unread';
+    item.className = 'notif-item unread rp-reminder';
     item.style.borderRight = '3px solid ' + rpMain;
     item.innerHTML = `
       <div class="notif-icon">📋</div>

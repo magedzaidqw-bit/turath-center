@@ -4589,6 +4589,7 @@ async function submitMonthlyReport(reportId, month, year) {
     .select('*').single();
   if (error || !report) { alert('❌ لم يُرسل التقرير: ' + (error?.message || 'خطأ غير معروف')); return; }
 
+  clearReportReminder(month, year);
   // إشعار المدير ومشرف الحلقة من الخادم
   const { error: nErr } = await sb.rpc('notify_report_submitted', { p_report: reportId });
   if (nErr) console.error('notif error:', nErr);
