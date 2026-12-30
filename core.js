@@ -352,12 +352,12 @@ function loadPage(id) {
     memorization: () => { loadMemo(); populateMemoStudents(); populateMemoCircleFilter(); },
     behavior: () => { loadBehavior(); populateStudentsForRole('beh-student'); populateSel('beh-circle', CP.role==='teacher'?null:'circles').then(()=>{ if(CP.role==='teacher') sb.from('circles').select('id,name').or('teacher_id.eq.'+CU.id+',co_teacher_id.eq.'+CU.id).then(({data})=>{ const s=document.getElementById('beh-circle'); if(s&&data) { s.innerHTML='<option value="">اختر الحلقة</option>'+data.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''); if(data.length===1){s.value=data[0].id;loadBehStudents();} } }); }); },
     evaluations: loadEvals, top3: loadTop3, ideal: loadIdeal, parent: () => { loadParent(); window.loadMyRewards?.(); },
-    'teacher-home': loadTeacherHome, 'sup-home': loadActivity, 'sup-compare': loadSupCompare,
+    'teacher-home': () => { loadTeacherHome(); window.mkTeacher?.(); }, 'sup-home': loadActivity, 'sup-compare': loadSupCompare,
     'weekly-report': initWeeklyReport, 'monthly-report': initMonthlyReport, 'reports-view': initReportsView,
     'donors': loadDonors,
     'parent-messages': loadParentMessages,
     'weekly-value': loadWeeklyValue,
-    'rewards': () => window.loadRewards?.()
+    'rewards': () => { window.mkAdmin?.(); window.loadRewards?.(); }
   };
   if (loaders[id]) loaders[id]();
 }

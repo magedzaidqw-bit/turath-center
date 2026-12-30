@@ -277,7 +277,7 @@ function rwStart(btn) {
 }
 
 // ---------- اختيار المتفوقين ----------
-function rwPickOpen() { _rw.sel = new Set(rwWins().map(s => s.id)); _rw.score = new Map(); _rw.bands = RW_BANDS.map(([name, min]) => ({ name, min, on: false })); rwPickRender(); rwExamLoad(); window.scrollTo(0, 0); }
+function rwPickOpen() { _rw.sel = new Set(rwWins().map(s => s.id)); _rw.score = new Map(); _rw.bands = RW_BANDS.map(([name, min]) => ({ name, min, on: false })); rwPickRender(); window.mkPickButton?.(); rwExamLoad(); window.scrollTo(0, 0); }
 function rwPickRender() {
   const by = {}; _rw.students.forEach(s => (by[s.circle] = by[s.circle] || []).push(s));
   document.getElementById('rw-admin').innerHTML = `<div class="rw-box"><div id="rw-exam"></div><h3>1. كشف الدرجات</h3><div class="hint">فيه أسماء الطلاب، صفحة لكل حلقة. يكتب المختبِرون الدرجات فيه.</div><button class="btn btn-o full" style="margin-bottom:18px" onclick="rwMarksSheet()">تنزيل كشف الدرجات (Excel)</button><h3>2. الصق الأسماء والدرجات</h3><div class="hint">انسخ الصفوف من الكشف والصقها هنا، أو اكتب سطراً لكل طالب، مثال: أنس سعد ناصر 97</div><textarea id="rw-names" rows="5" aria-label="أسماء المتفوقين" style="margin-top:8px"></textarea><button class="btn btn-o full" onclick="rwPaste()">تحديد هذه الأسماء</button><div id="rw-paste-msg" aria-live="polite"></div></div><div id="rw-bands"></div>

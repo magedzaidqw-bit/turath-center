@@ -29,6 +29,8 @@ jobs:
           node-version: 22
       - name: صلاحيات فرسان الحلقة
         run: createdb heroes && psql -X -q -d heroes -f checks/circle-heroes.sql
+      - name: صلاحيات بوابة الدرجات
+        run: createdb marks && psql -X -q -v ON_ERROR_STOP=1 -d marks -f checks/exam-marks.sql
       - name: بقية الفحوص
         run: |
           rc=0
