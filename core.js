@@ -238,7 +238,7 @@ async function checkMonthlyReportReminder() {
     <div style="font-size:28px">📋</div>
     <div style="flex:1;min-width:180px">
       <div style="font-weight:800;font-size:14px;margin-bottom:4px">${rpTitle}</div>
-      <div style="font-size:12px;opacity:0.85">تبقّى ${remainingDays} ${remainingDays===1?'يوم':'أيام'} على نهاية شهر ${MONTHS_AR[month]} — أرسل تقريرك قبل انتهاء الشهر</div>
+      <div style="font-size:12px;opacity:0.85">${remainingDays===0 ? `اليوم آخر يوم في شهر ${MONTHS_AR[month]} — أرسل تقريرك اليوم` : `تبقّى ${remainingDays} ${remainingDays===1?'يوم':'أيام'} على نهاية شهر ${MONTHS_AR[month]} — أرسل تقريرك قبل انتهاء الشهر`}</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button onclick="goPage('monthly-report');document.getElementById('report-reminder-banner')?.remove()"
@@ -273,7 +273,7 @@ async function checkMonthlyReportReminder() {
       <div class="notif-icon">📋</div>
       <div class="notif-text">
         <div class="notif-title">${urgent ? 'تقريرك الشهري لم يُرسل بعد' : 'اقترب موعد تقريرك الشهري'}</div>
-        <div class="notif-body-text">تبقّى ${remainingDays} ${remainingDays===1?'يوم':'أيام'} على نهاية ${MONTHS_AR[month]} ${year}</div>
+        <div class="notif-body-text">${remainingDays===0 ? 'اليوم آخر يوم في' : `تبقّى ${remainingDays} ${remainingDays===1?'يوم':'أيام'} على نهاية`} ${MONTHS_AR[month]} ${year}</div>
         <div class="notif-time" style="color:${rpMain};font-weight:700">اضغط هنا لرفع التقرير الآن</div>
       </div>`;
     item.onclick = () => { goPage('monthly-report'); document.getElementById('notif-panel')?.classList.remove('open'); };
@@ -394,7 +394,7 @@ function buildPages() {
   <div class="page" id="p-circles">
     <div class="stitle">🕌 إدارة الحلقات</div>
     <div style="margin-bottom:14px"><button class="btn btn-g" onclick="resetCircleForm()">+ إضافة حلقة</button></div>
-    <div class="card"><div class="ch"><h3>قائمة الحلقات</h3><button class="btn btn-o btn-sm" onclick="printTable('قائمة الحلقات','circles-body-table')">🖨️ طباعة</button></div><div class="cb"><div class="tw"><table id="circles-body-table"><thead><tr><th>#</th><th>الحلقة</th><th>المحفظ</th><th>الموعد (من الأحد إلى الأربعاء)</th><th>الموقع</th><th>الطلاب</th><th>إجراءات</th></tr></thead><tbody id="circles-body"></tbody></table></div></div></div>
+    <div class="card"><div class="ch"><h3>قائمة الحلقات</h3><button class="btn btn-o btn-sm" onclick="printTable('قائمة الحلقات','circles-body-table')">🖨️ طباعة</button></div><div class="cb"><div id="circles-mobile-cards"></div><div class="tw"><table id="circles-body-table"><thead><tr><th>#</th><th>الحلقة</th><th>المحفظ</th><th>الموعد (من الأحد إلى الأربعاء)</th><th>الموقع</th><th>الطلاب</th><th>إجراءات</th></tr></thead><tbody id="circles-body"></tbody></table></div></div></div>
   </div>
 
   <div class="page" id="p-teachers">
@@ -418,7 +418,7 @@ function buildPages() {
       <button class="btn btn-g" onclick="resetStudentForm()">+ إضافة طالب</button>
       <button class="btn btn-o" id="btn-bulk-parents" style="display:none" onclick="bulkCreateParentAccounts()">👨‍👦 إنشاء حسابات أولياء الأمور</button>
       <select id="filter-circle" class="btn-o" onchange="loadStudents()"><option value="">جميع الحلقات</option></select>
-      <input type="text" id="search-students" placeholder="🔍 ابحث باسم الطالب أو رقمه المدني أو المحفظ..." 
+      <input type="text" id="search-students" placeholder="🔍 الاسم أو الرقم أو المحفظ" 
         oninput="filterStudentsLocal()" 
         style="flex:1; min-width:200px; padding:8px 14px; border:1.5px solid var(--gray2); border-radius:8px; font-family:'Cairo',sans-serif; font-size:13px; color:var(--ink); background:white; outline:none;">
     </div>
@@ -523,6 +523,7 @@ function buildPages() {
   </div>
   <!-- صفحة التقرير الأسبوعي -->
   <div class="page" id="p-weekly-report">
+    <div class="stitle">📨 التقرير الأسبوعي</div>
     <div class="card"><div class="cb">
       <div class="fgrid" style="margin-bottom:16px">
         <div class="fg"><label>من تاريخ</label><input type="date" id="weekly-from"></div>

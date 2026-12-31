@@ -170,7 +170,7 @@ async function doLogin() {
       }
     }
     if (error) {
-      const msgMap = { admin:'البريد أو كلمة المرور غير صحيحة. إن كنت محفظاً فاختر «محفظ / مشرف» وادخل برقمك المدني', teacher:'الرقم المدني أو كلمة المرور غير صحيحة. إن نسيتها فتواصل مع المدير', parent:'رقم الجوال أو كلمة المرور غير صحيحة' };
+      const msgMap = { admin:'البريد أو كلمة المرور غير صحيحة. تأكد من لغة لوحة المفاتيح.\nلست مديراً؟ اختر صفتك من الأعلى.', teacher:'الرقم المدني أو كلمة المرور غير صحيحة. إن نسيتها فتواصل مع المدير', parent:'رقم الجوال أو كلمة المرور غير صحيحة' };
       showAlert('auth-alert', msgMap[authMode] || ('خطأ: ' + error.message), 'err');
       btn.disabled = false; btn.textContent = 'دخول';
       return;
@@ -216,7 +216,7 @@ document.getElementById('logoutbtn').addEventListener('click', async () => {
 
 function showAlert(id, msg, type) {
   const el = document.getElementById(id);
-  el.innerHTML = `<div class="alert ${type==='err'?'aerr':'aok'}">${esc(msg)}</div>`;
+  el.innerHTML = `<div class="alert ${type==='err'?'aerr':'aok'}" style="white-space:pre-line">${esc(msg)}</div>`;
   setTimeout(() => el.innerHTML = '', 5000);
 }
 

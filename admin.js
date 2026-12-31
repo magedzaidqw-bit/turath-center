@@ -104,16 +104,31 @@ async function loadCircles() {
   const coIds = [...new Set((data||[]).map(c => c.co_teacher_id).filter(Boolean))];
   if (coIds.length) { const { data: cp } = await sb.from('profiles').select('id,full_name').in('id', coIds); (cp||[]).forEach(x => coNames[x.id] = x.full_name); }
   const b = document.getElementById('circles-body');
+  const acts = c => `<button class="btn btn-o btn-sm" onclick="editCircle('${c.id}','${escJs(c.name)}','${c.teacher_id||''}','${escJs(c.schedule||'')}','${escJs(c.location||'')}','${c.co_teacher_id||''}','${c.is_official === false ? '0' : '1'}')">✏️</button>
+      <button class="btn btn-r btn-sm" onclick="delCircle('${c.id}')">حذف</button>`;
+  const co = c => c.co_teacher_id && coNames[c.co_teacher_id] ? '<br><small style="color:#14568f">+ مشارك: ' + escapeHtml(coNames[c.co_teacher_id]) + '</small>' : '';
+  // على الجوال بطاقات بدل الجدول العريض، ويبقى الجدول مملوءاً (مخفياً) لزر الطباعة
+  if (isMobile()) {
+    hideTableShowCards('circles-body-table');
+    renderMobileCards('circles-mobile-cards', (data||[]).map(c => ({ ...c, _name: c.name + (c.is_official === false ? ' (غير رسمية)' : '') })), [
+      { label:'المحفظ', val: c => (esc(c.teacher_name) || '—') + co(c) },
+      { label:'الموعد', val: c => esc(c.schedule) },
+      { label:'المكان', val: c => esc(c.location) },
+      { label:'الطلاب', val: c => (cnt[c.id]||0) + ' طالب' }
+    ], acts);
+  } else {
+    showTableHideCards('circles-body-table');
+    document.getElementById('circles-mobile-cards').innerHTML = '';
+  }
   b.innerHTML = data?.length ? data.map((c,i)=>`<tr>
     <td style="color:var(--mid);font-weight:700">${i+1}</td>
     <td><strong>${esc(c.name)}</strong>${c.is_official === false ? ' <span class="badge badge-yellow" style="font-size:10px">غير رسمية</span>' : ''}</td>
-    <td>${esc(c.teacher_name) || '—'}${c.co_teacher_id && coNames[c.co_teacher_id] ? '<br><small style="color:#14568f">+ مشارك: ' + escapeHtml(coNames[c.co_teacher_id]) + '</small>' : ''}</td>
+    <td>${esc(c.teacher_name) || '—'}${co(c)}</td>
     <td>${esc(c.schedule)||'—'}</td>
     <td>${esc(c.location)||'—'}</td>
     <td><span class="badge be">${cnt[c.id]||0} طالب</span></td>
     <td>
-      <button class="btn btn-o btn-sm" onclick="editCircle('${c.id}','${escJs(c.name)}','${c.teacher_id||''}','${escJs(c.schedule||'')}','${escJs(c.location||'')}','${c.co_teacher_id||''}','${c.is_official === false ? '0' : '1'}')">✏️</button>
-      <button class="btn btn-r btn-sm" onclick="delCircle('${c.id}')">حذف</button>
+      ${acts(c)}
     </td></tr>`).join('') : emptyRow(7,'لا توجد حلقات — تأكد من الاتصال بقاعدة البيانات');
 }
 let editingCircleId = null;
