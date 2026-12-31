@@ -98,6 +98,9 @@ body {
 .auth-tabs { display:flex; gap:8px; margin-bottom:24px; background:var(--gray); border-radius:12px; padding:4px; }
 .auth-tab { flex:1; padding:10px; border:none; background:none; border-radius:9px; font-family:'Cairo',sans-serif; font-size:13px; font-weight:700; color:var(--mid); cursor:pointer; transition:all 0.2s; }
 .auth-tab.active { background:white; color:var(--gd); box-shadow:0 2px 8px rgba(0,0,0,0.08); }
+.auth-tabs.choosing { display:grid; grid-template-columns:1fr 1fr; background:none; padding:0; gap:10px; }
+.auth-tabs.choosing .auth-tab { background:white; color:var(--gd); border:2px solid var(--gm); border-radius:14px; padding:16px 8px; font-size:15px; }
+.auth-tabs.choosing .auth-tab:last-child:nth-child(odd) { grid-column:1 / -1; }
 .fg { margin-bottom:18px; }
 .fg label { display:block; font-size:13px; font-weight:700; color:var(--gd); margin-bottom:7px; }
 .fg input, .fg select, .fg textarea {

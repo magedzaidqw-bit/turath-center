@@ -6,7 +6,7 @@ const PHONE_DOMAIN = 'parent.test.com';
 const PARENT_PREFIX = 'Tr'; // كلمة مرور حسابات أولياء الأمور الجديدة = Tr + رقم الجوال
 const PARENT_DOMAIN = 'parent.turath.local';
 
-let CU = null, CP = null, authMode = 'admin';
+let CU = null, CP = null, authMode = null; // لا بوابة قبل أن يختار المستخدم صفته
 let mustChangePass = false; // دخل بكلمة المرور الافتراضية
 // حسابا مراجع متجر آبل (ولي أمر ومحفظ): لا نلزمهما بالتغيير حتى لا يتعطل دخوله
 const REVIEW_IDS = ['46e8aa45-8807-4087-a0bb-9f0a3d33e0b3', '03e96744-49e4-4915-ba21-ab5113d2977f'];
@@ -97,8 +97,29 @@ document.getElementById('enter-btn').addEventListener('click', function() {
   }
 });
 
+// آخر بوابة دخل منها هذا الجهاز بنجاح (اسم البوابة فقط، بلا رقم ولا كلمة مرور)
+const PORTAL_KEY = 'last_portal';
+function lastPortal() { try { return localStorage.getItem(PORTAL_KEY); } catch (e) { return null; } }
+function rememberPortal(mode) { try { localStorage.setItem(PORTAL_KEY, mode); } catch (e) {} }
+function westernDigits(v) { return String(v || '').replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)); }
+
+// رقم كُتب في خانة بريد المدير: ننقله إلى بوابته بحسب شكله وحده، دون سؤال الخادم، فلا يُكشف وجود حساب
+function rerouteFromAdmin() {
+  if (authMode !== 'admin') return;
+  const v = westernDigits(document.getElementById('lemail').value).replace(/[\s-]/g, '');
+  const to = /^\d{12}$/.test(v) ? ['teacher', 'lcivilid', 'lpass2'] : /^(00965|965)?\d{8}$/.test(v) ? ['parent', 'lphone', 'lpass3'] : null;
+  if (!to) return;
+  document.getElementById(to[1]).value = to[0] === 'parent' ? v.slice(-8) : v;
+  document.getElementById(to[2]).value = document.getElementById('lpass').value;
+  document.getElementById('lemail').value = ''; document.getElementById('lpass').value = '';
+  switchAuthTab(to[0]);
+}
+
 function switchAuthTab(mode) {
   authMode = mode;
+  document.getElementById('auth-choose').style.display = 'none';
+  document.querySelector('.auth-tabs').classList.remove('choosing');
+  document.getElementById('lbtn').style.display = '';
   document.getElementById('tab-admin').classList.toggle('active', mode === 'admin');
   document.getElementById('tab-teacher').classList.toggle('active', mode === 'teacher');
   document.getElementById('tab-parent').classList.toggle('active', mode === 'parent');
@@ -109,8 +130,10 @@ function switchAuthTab(mode) {
 }
 
 document.getElementById('lbtn').addEventListener('click', doLogin);
+if (['admin','teacher','parent'].includes(lastPortal())) setTimeout(() => switchAuthTab(lastPortal()), 0); // بعد اكتمال تحميل السكربت
 
 async function doLogin() {
+  rerouteFromAdmin();
   const btn = document.getElementById('lbtn');
   btn.disabled = true; btn.textContent = 'جارٍ الدخول...';
 
@@ -119,7 +142,7 @@ async function doLogin() {
     email = document.getElementById('lemail').value.trim();
     pass = document.getElementById('lpass').value;
   } else if (authMode === 'teacher') {
-    const civilId = document.getElementById('lcivilid').value.trim();
+    const civilId = westernDigits(document.getElementById('lcivilid').value).replace(/\s/g, '');
     pass = document.getElementById('lpass2').value;
     if (!civilId) { showAlert('auth-alert','أدخل الرقم المدني','err'); btn.disabled=false; btn.textContent='دخول'; return; }
     email = civilId + '@' + CIVIL_DOMAIN;
@@ -147,12 +170,13 @@ async function doLogin() {
       }
     }
     if (error) {
-      const msgMap = { teacher:'الرقم المدني أو كلمة المرور غير صحيحة. إن نسيتها فتواصل مع المدير', parent:'رقم الجوال أو كلمة المرور غير صحيحة' };
+      const msgMap = { admin:'البريد أو كلمة المرور غير صحيحة. إن كنت محفظاً فاختر «محفظ / مشرف» وادخل برقمك المدني', teacher:'الرقم المدني أو كلمة المرور غير صحيحة. إن نسيتها فتواصل مع المدير', parent:'رقم الجوال أو كلمة المرور غير صحيحة' };
       showAlert('auth-alert', msgMap[authMode] || ('خطأ: ' + error.message), 'err');
       btn.disabled = false; btn.textContent = 'دخول';
       return;
     }
     CU = data.user;
+    rememberPortal(authMode);
     mustChangePass = isDefaultPass(CU.email, usedPass);
     if (mustChangePass && !REVIEW_IDS.includes(CU.id)) {
       // نحفظ العلامة في الحساب حتى لا يتجاوز الشاشة بتحديث الصفحة
